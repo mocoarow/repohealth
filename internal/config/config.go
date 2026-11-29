@@ -58,6 +58,8 @@ type Config struct {
 	// StablePackages are globs over package directories whose instability is reported.
 	StablePackages []string `validate:"dive,required" yaml:"stablePackages"`
 	Coverage       []Report `validate:"dive"          yaml:"coverage"`
+	// Ratchet is nil when the file has no ratchet section.
+	Ratchet *Ratchet `yaml:"ratchet"`
 }
 
 // Report is an lcov coverage report.
@@ -87,14 +89,49 @@ type ownedPath struct {
 
 // Load reads and validates the configuration file at path.
 func Load(path string) (Config, error) {
+	var loaded Config
+
+	err := withRoot(path, func(root *os.Root, dir string) error {
+		cfg, err := decode(root, filepath.Base(path))
+		if err != nil {
+			return err
+		}
+
+		areas, err := validate(root, cfg)
+		if err != nil {
+			return err
+		}
+
+		loaded = Config{
+			Root:           dir,
+			Version:        cfg.Version,
+			Areas:          areas,
+			Groups:         cfg.Groups,
+			Exclude:        cfg.Exclude,
+			StablePackages: cfg.StablePackages,
+			Coverage:       cfg.Coverage,
+			Ratchet:        cfg.Ratchet,
+		}
+
+		return nil
+	})
+	if err != nil {
+		return Config{}, fmt.Errorf("load %s: %w", path, err)
+	}
+
+	return loaded, nil
+}
+
+// withRoot opens the directory holding path and runs fn with it.
+func withRoot(path string, fn func(root *os.Root, dir string) error) error {
 	dir, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
-		return Config{}, fmt.Errorf("load %s: resolve directory: %w", path, err)
+		return fmt.Errorf("resolve directory: %w", err)
 	}
 
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return Config{}, fmt.Errorf("load %s: open %s: %w", path, dir, err)
+		return fmt.Errorf("open %s: %w", dir, err)
 	}
 	defer func() {
 		if err := root.Close(); err != nil {
@@ -102,25 +139,7 @@ func Load(path string) (Config, error) {
 		}
 	}()
 
-	cfg, err := decode(root, filepath.Base(path))
-	if err != nil {
-		return Config{}, fmt.Errorf("load %s: %w", path, err)
-	}
-
-	areas, err := validate(root, cfg)
-	if err != nil {
-		return Config{}, fmt.Errorf("load %s: %w", path, err)
-	}
-
-	return Config{
-		Root:           dir,
-		Version:        cfg.Version,
-		Areas:          areas,
-		Groups:         cfg.Groups,
-		Exclude:        cfg.Exclude,
-		StablePackages: cfg.StablePackages,
-		Coverage:       cfg.Coverage,
-	}, nil
+	return fn(root, dir)
 }
 
 func decode(root *os.Root, name string) (Config, error) {
@@ -181,6 +200,7 @@ func validate(root *os.Root, cfg Config) ([]Area, error) {
 	errs = append(errs, validatePatterns("exclude", cfg.Exclude)...)
 	errs = append(errs, validatePatterns("stablePackages", cfg.StablePackages)...)
 	errs = append(errs, validateCoverage(cfg.Coverage)...)
+	errs = append(errs, validateRatchet(cfg.Ratchet)...)
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidConfig, errors.Join(errs...))
 	}
