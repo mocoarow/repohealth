@@ -74,6 +74,37 @@ func Measure(fsys fs.FS, cfg config.Config) (Result, error) {
 	return Result{Reports: reports, Layers: layers(cfg, lines)}, nil
 }
 
+// FileLines is the line coverage of one source file.
+type FileLines struct {
+	Covered int
+	Lines   int
+}
+
+// ParseFiles sums an lcov report per file, keyed by the path relative to repoRoot.
+func ParseFiles(data []byte, repoRoot string) (map[string]FileLines, error) {
+	lines := map[string]map[int]bool{}
+
+	if _, err := parse(data, repoRoot, "", lines); err != nil {
+		return nil, err
+	}
+
+	files := make(map[string]FileLines, len(lines))
+
+	for file, covered := range lines {
+		sum := FileLines{Covered: 0, Lines: len(covered)}
+
+		for _, c := range covered {
+			if c {
+				sum.Covered++
+			}
+		}
+
+		files[file] = sum
+	}
+
+	return files, nil
+}
+
 func parse(data []byte, repoRoot, root string, lines map[string]map[int]bool) (int, error) {
 	var (
 		file     string
