@@ -311,6 +311,20 @@ func Test_Measure_shouldNotAddCoverageToPackage_whenLinesBelongToSkippedFile(t *
 	}
 }
 
+func Test_Measure_shouldCountSkippedRecords_whenCoverageHasRecordsOutsideRoot(t *testing.T) {
+	t.Parallel()
+
+	// given
+	root := newRepo(t, map[string]string{"a/x.go": twoFuncs})
+	lcov := "SF:a/x.go\nDA:1,1\nend_of_record\nSF:/elsewhere/p.go\nDA:1,1\nend_of_record\nSF:/elsewhere/q.go\nDA:1,1\nend_of_record\n"
+
+	// when
+	got := measure(t, root, config.Rules{}, []byte(lcov))
+
+	// then
+	assert.Equal(t, 2, got.CoverageSkipped)
+}
+
 func Test_Measure_shouldReportCoverageGiven_whenCoverageIsEmpty(t *testing.T) {
 	t.Parallel()
 
@@ -399,6 +413,7 @@ func Test_Measure_shouldMarshalLowerCamelKeys_whenMeasurementIsEncoded(t *testin
 	}{
 		{name: "hasCoverage", want: `"hasCoverage":true`},
 		{name: "excludedLines", want: `"excludedLines":0`},
+		{name: "coverageSkipped", want: `"coverageSkipped":0`},
 		{name: "cognits", want: `"cognits":[1,0]`},
 		{name: "covered", want: `"covered":1`},
 		{name: "measured", want: `"measured":true`},

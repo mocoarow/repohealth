@@ -81,11 +81,13 @@ type FileLines struct {
 }
 
 // ParseFiles sums an lcov report per file, keyed by the path relative to repoRoot.
-func ParseFiles(data []byte, repoRoot string) (map[string]FileLines, error) {
+// It also returns the number of SF records outside repoRoot that it skipped.
+func ParseFiles(data []byte, repoRoot string) (map[string]FileLines, int, error) {
 	lines := map[string]map[int]bool{}
 
-	if _, err := parse(data, repoRoot, "", lines); err != nil {
-		return nil, err
+	skipped, err := parse(data, repoRoot, "", lines)
+	if err != nil {
+		return nil, 0, err
 	}
 
 	files := make(map[string]FileLines, len(lines))
@@ -102,7 +104,7 @@ func ParseFiles(data []byte, repoRoot string) (map[string]FileLines, error) {
 		files[file] = sum
 	}
 
-	return files, nil
+	return files, skipped, nil
 }
 
 func parse(data []byte, repoRoot, root string, lines map[string]map[int]bool) (int, error) {

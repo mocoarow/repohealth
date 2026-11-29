@@ -115,6 +115,46 @@ func Test_runMeasure_shouldWritePackages_whenFlagsAreValid(t *testing.T) {
 	assert.Equal(t, []ratchet.Package{{Dir: "a", Cognits: []int{0}, Covered: 1, Lines: 1, Measured: true}}, got.Packages)
 }
 
+func Test_runMeasure_shouldWarn_whenCoverageHasRecordsOutsideRoot(t *testing.T) {
+	t.Parallel()
+
+	// given
+	root := newGoRepo(t, nil)
+	lcov := filepath.Join(t.TempDir(), "lcov.info")
+	require.NoError(t, os.WriteFile(lcov, []byte("SF:/elsewhere/a.go\nDA:3,1\nend_of_record\n"), 0o600))
+	args := []string{
+		"measure", "-root", root, "-rules", filepath.Join(root, config.FileName),
+		"-coverage", lcov, "-out", filepath.Join(t.TempDir(), "o.json"),
+	}
+	stderr := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, cli.RunAt(t.Context(), takenAt, "v", args, &bytes.Buffer{}, stderr))
+
+	// then
+	assert.Equal(t, "warning: "+lcov+": 1 source records outside the root skipped\n", stderr.String())
+}
+
+func Test_runMeasure_shouldNotWarn_whenCoverageHasNoRecordsOutsideRoot(t *testing.T) {
+	t.Parallel()
+
+	// given
+	root := newGoRepo(t, nil)
+	lcov := filepath.Join(t.TempDir(), "lcov.info")
+	require.NoError(t, os.WriteFile(lcov, []byte("SF:a/a.go\nDA:3,1\nend_of_record\n"), 0o600))
+	args := []string{
+		"measure", "-root", root, "-rules", filepath.Join(root, config.FileName),
+		"-coverage", lcov, "-out", filepath.Join(t.TempDir(), "o.json"),
+	}
+	stderr := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, cli.RunAt(t.Context(), takenAt, "v", args, &bytes.Buffer{}, stderr))
+
+	// then
+	assert.Empty(t, stderr.String())
+}
+
 func Test_runMeasure_shouldFail_whenOutIsMissing(t *testing.T) {
 	t.Parallel()
 

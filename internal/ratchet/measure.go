@@ -26,6 +26,8 @@ type Measurement struct {
 	Files       []File    `json:"files"`
 	// ExcludedLines counts the lines of non-test sources that the exclude patterns left out of Files.
 	ExcludedLines int `json:"excludedLines"`
+	// CoverageSkipped counts the lcov source records outside Root.
+	CoverageSkipped int `json:"coverageSkipped"`
 }
 
 // Package is a directory holding non-test Go files.
@@ -85,7 +87,7 @@ func Measure(ctx context.Context, in MeasureInput) (Measurement, error) {
 		return Measurement{}, err
 	}
 
-	lines, err := coverageLines(in.Coverage, root)
+	lines, coverageSkipped, err := coverageLines(in.Coverage, root)
 	if err != nil {
 		return Measurement{}, err
 	}
@@ -93,11 +95,12 @@ func Measure(ctx context.Context, in MeasureInput) (Measurement, error) {
 	files := productionFiles(sizes)
 
 	return Measurement{
-		Rev:           head.Hash,
-		HasCoverage:   in.Coverage != nil,
-		Packages:      packages(funcs, files, lines),
-		Files:         files,
-		ExcludedLines: excludedLines(cfg, excluded),
+		Rev:             head.Hash,
+		HasCoverage:     in.Coverage != nil,
+		Packages:        packages(funcs, files, lines),
+		Files:           files,
+		ExcludedLines:   excludedLines(cfg, excluded),
+		CoverageSkipped: coverageSkipped,
 	}, nil
 }
 
@@ -129,17 +132,17 @@ func allAreas(root string, exclude []string) config.Config {
 	}
 }
 
-func coverageLines(data []byte, root string) (map[string]coverage.FileLines, error) {
+func coverageLines(data []byte, root string) (map[string]coverage.FileLines, int, error) {
 	if data == nil {
-		return map[string]coverage.FileLines{}, nil
+		return map[string]coverage.FileLines{}, 0, nil
 	}
 
-	lines, err := coverage.ParseFiles(data, root)
+	lines, skipped, err := coverage.ParseFiles(data, root)
 	if err != nil {
-		return nil, fmt.Errorf("parse coverage: %w", err)
+		return nil, 0, fmt.Errorf("parse coverage: %w", err)
 	}
 
-	return lines, nil
+	return lines, skipped, nil
 }
 
 func productionFiles(sizes []size.File) []File {
