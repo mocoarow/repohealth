@@ -16,6 +16,7 @@ go run github.com/mocoarow/repohealth/cmd/repohealth@<version> markdown -config 
 | --- | --- |
 | `validate` | Load and validate the configuration file |
 | `snapshot` | Measure the HEAD commit and append the result to `.repohealth/` |
+| `measure` | Measure a work tree for the ratchet and write the result as JSON to the file given by `-out` |
 | `report` | Write CSV files from the saved history to the directory given by `-out` |
 | `markdown` | Write a Markdown report of the saved history to the file given by `-out` |
 
