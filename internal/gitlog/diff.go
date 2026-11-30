@@ -38,11 +38,20 @@ var ErrInvalidRevision = errors.New("revision is not a full object name")
 // fullObjectName matches SHA-1 and SHA-256 names; diff-tree --stdin silently ignores anything else.
 var fullObjectName = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
+// ValidateRevision returns ErrInvalidRevision unless rev is a full object name.
+func ValidateRevision(rev string) error {
+	if !fullObjectName.MatchString(rev) {
+		return fmt.Errorf("%w: %q", ErrInvalidRevision, rev)
+	}
+
+	return nil
+}
+
 // Diff lists the files that differ between base and head in dir. Both must be full object names.
 func Diff(ctx context.Context, dir, base, head string) ([]Change, error) {
 	for _, rev := range []string{base, head} {
-		if !fullObjectName.MatchString(rev) {
-			return nil, fmt.Errorf("%w: %q", ErrInvalidRevision, rev)
+		if err := ValidateRevision(rev); err != nil {
+			return nil, err
 		}
 	}
 
