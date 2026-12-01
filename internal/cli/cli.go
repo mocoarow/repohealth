@@ -45,6 +45,8 @@ func (r runner) commands() []command {
 	return []command{
 		{name: "validate", summary: "load and validate the configuration file", run: runValidate},
 		{name: "snapshot", summary: "measure HEAD and append the result to .repohealth", run: r.runSnapshot},
+		{name: "measure", summary: "measure a work tree for the ratchet and write the result as JSON", run: runMeasure},
+		{name: "compare", summary: "compare two measurements and fail when health got worse", run: runCompare},
 		{name: "report", summary: "write CSV files from the saved history", run: runReport},
 		{name: "markdown", summary: "write a Markdown report from the saved history", run: runMarkdown},
 	}

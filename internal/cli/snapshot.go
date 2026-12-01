@@ -44,8 +44,8 @@ func (r runner) runSnapshot(ctx context.Context, args []string, stdout, stderr i
 			continue
 		}
 
-		if _, err := fmt.Fprintf(stderr, "warning: %s: %d source records outside the config directory skipped\n", c.File, c.Skipped); err != nil {
-			return fmt.Errorf("write warning: %w", err)
+		if err := writeSkippedWarning(stderr, c.File, "the config directory", c.Skipped); err != nil {
+			return err
 		}
 	}
 
