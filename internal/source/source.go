@@ -69,7 +69,7 @@ func Classify(cfg config.Config, file string) (Kind, bool) {
 	switch {
 	case strings.HasSuffix(file, ".go") && !ignoredByGo(path.Dir(file)):
 		return Kind{Lang: Go, Test: strings.HasSuffix(file, "_test.go")}, true
-	case isScript(file):
+	case IsScript(file):
 		base := path.Base(file)
 
 		return Kind{Lang: Script, Test: strings.Contains(base, ".test.") || strings.Contains(base, ".spec.")}, true
@@ -92,7 +92,8 @@ func ScriptProduction(cfg config.Config, file string) bool {
 	return ok && k.Lang == Script && !k.Test
 }
 
-func isScript(file string) bool {
+// IsScript reports whether file has a TypeScript or JavaScript extension that measurements read.
+func IsScript(file string) bool {
 	switch path.Ext(file) {
 	case ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs":
 		return !strings.HasSuffix(file, ".d.ts")

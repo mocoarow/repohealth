@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -431,4 +432,71 @@ func Test_runCompare_shouldSucceed_whenBaseHasNoRatchetAndRepoIsNotGit(t *testin
 
 	// then
 	require.NoError(t, err)
+}
+
+const (
+	nestedGoFormat = "package a\n\nfunc F(x int) int {\n\tif x > 0 {\n\t\tif x > 1 {\n\t\t\tif x > 2 {\n\t\t\t\tif x > 3 {\n\t\t\t\t\tif %s {\n" +
+		"\t\t\t\t\t\treturn 1\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\n\treturn 0\n}\n"
+	cognit15Cond = "x > 4"
+	cognit16Cond = "x > 4 && x < 9"
+)
+
+func measureAt(t *testing.T, root, out string) {
+	t.Helper()
+
+	args := []string{"measure", "-root", root, "-rules", filepath.Join(root, config.FileName), "-out", out}
+	require.NoError(t, cli.RunAt(t.Context(), takenAt, "v", args, &bytes.Buffer{}, &bytes.Buffer{}))
+}
+
+// newMeasuredRevisionsFixture measures two real commits (cognit 15, then 16) with the measure command.
+func newMeasuredRevisionsFixture(t *testing.T) compareFixture {
+	t.Helper()
+
+	repo := newGoRepo(t, map[string]string{
+		"a/x.go":        fmt.Sprintf(nestedGoFormat, cognit15Cond),
+		config.FileName: ratchetYAML,
+	})
+	baseRev := runGit(t, repo, "rev-parse", "HEAD")
+	baseTree := filepath.Join(t.TempDir(), "base")
+	runGit(t, repo, "worktree", "add", "--detach", baseTree, baseRev)
+
+	writeRepoFile(t, repo, "a/x.go", fmt.Sprintf(nestedGoFormat, cognit16Cond))
+	commitAll(t, repo)
+
+	dir := t.TempDir()
+	base, head := filepath.Join(dir, "base.json"), filepath.Join(dir, "head.json")
+	measureAt(t, baseTree, base)
+	measureAt(t, repo, head)
+
+	rules := filepath.Join(repo, config.FileName)
+
+	return compareFixture{
+		repo: repo, rev: runGit(t, repo, "rev-parse", "HEAD"), base: base, head: head, rules: rules, headRules: rules,
+	}
+}
+
+func Test_runCompare_shouldReturnErrWorse_whenMeasuredRevisionRaisesCognit(t *testing.T) {
+	t.Parallel()
+
+	// given
+	f := newMeasuredRevisionsFixture(t)
+
+	// when
+	_, err := runCompareCmd(t, f.args())
+
+	// then
+	require.ErrorIs(t, err, cli.ErrWorse)
+}
+
+func Test_runCompare_shouldWriteCognitAnnotation_whenMeasuredRevisionRaisesCognit(t *testing.T) {
+	t.Parallel()
+
+	// given
+	f := newMeasuredRevisionsFixture(t)
+
+	// when
+	out, _ := runCompareCmd(t, f.args())
+
+	// then
+	assert.Equal(t, "::error title=ratchet::cognit a: 1 -> 2\n", out)
 }

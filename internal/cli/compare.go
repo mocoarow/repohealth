@@ -176,8 +176,8 @@ func appendSummary(name, prHead, baseRev string, r ratchet.Result) error {
 		}
 
 		defer func() {
-			if cerr := f.Close(); cerr != nil && err == nil {
-				err = fmt.Errorf("close file: %w", cerr)
+			if cerr := f.Close(); cerr != nil {
+				err = errors.Join(err, fmt.Errorf("close file: %w", cerr))
 			}
 		}()
 

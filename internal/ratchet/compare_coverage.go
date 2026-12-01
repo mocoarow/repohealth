@@ -18,7 +18,7 @@ func coverageFindings(in CompareInput, dirs dirSet) []Finding {
 		return nil
 	}
 
-	if !in.Base.HasCoverage {
+	if !baseMeasuresAnything(in.Base) {
 		return []Finding{newFinding(MetricCoverageBaseline, "", 0, 0)}
 	}
 
@@ -32,6 +32,21 @@ func coverageFindings(in CompareInput, dirs dirSet) []Finding {
 	}
 
 	return findings
+}
+
+// baseMeasuresAnything is false for an empty report or one whose paths miss the root, which would leave every package unjudged.
+func baseMeasuresAnything(m Measurement) bool {
+	if !m.HasCoverage {
+		return false
+	}
+
+	for _, p := range m.Packages {
+		if p.Measured {
+			return true
+		}
+	}
+
+	return false
 }
 
 // judgedPackages are the changed packages that have functions and are not exempt from coverage.

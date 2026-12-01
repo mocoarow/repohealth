@@ -125,14 +125,7 @@ func isTracked(p string) bool {
 		return false
 	}
 
-	name := path.Base(p)
-
-	switch path.Ext(name) {
-	case ".go", ".ts", ".tsx":
-		return true
-	default:
-		return name == buildFile
-	}
+	return path.Ext(p) == ".go" || source.IsScript(p) || path.Base(p) == buildFile
 }
 
 func configFindings(base, head config.Rules) []Finding {

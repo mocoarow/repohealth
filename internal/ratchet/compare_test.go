@@ -46,6 +46,11 @@ func measurement(hasCoverage bool, pkgs ...ratchet.Package) ratchet.Measurement 
 	return ratchet.Measurement{HasCoverage: hasCoverage, Packages: pkgs}
 }
 
+// measuredBase is a base whose coverage measures a package unrelated to the changed ones.
+func measuredBase() ratchet.Measurement {
+	return measurement(true, coveredPkg("other", 8, 10))
+}
+
 func withFiles(m ratchet.Measurement, files ...ratchet.File) ratchet.Measurement {
 	m.Files = files
 
@@ -501,7 +506,11 @@ func Test_Compare_shouldNotReport_whenUnmeasuredPackageStaysUnmeasured(t *testin
 	t.Parallel()
 
 	// given
-	in := compareInput(measurement(true, coveredPkg("a", 0, 0)), measurement(true, coveredPkg("a", 0, 0)), modified("a/x.go"))
+	in := compareInput(
+		measurement(true, coveredPkg("a", 0, 0), coveredPkg("b", 8, 10)),
+		measurement(true, coveredPkg("a", 0, 0), coveredPkg("b", 8, 10)),
+		modified("a/x.go"),
+	)
 
 	// when
 	got := ratchet.Compare(in)
@@ -527,7 +536,7 @@ func Test_Compare_shouldReportCoverageFloor_whenNewPackageIsBelowFloor(t *testin
 			t.Parallel()
 
 			// given
-			in := compareInput(measurement(true), measurement(true, tt.pkg), modified("n/x.go"))
+			in := compareInput(measuredBase(), measurement(true, tt.pkg), modified("n/x.go"))
 
 			// when
 			got := ratchet.Compare(in)
@@ -542,7 +551,7 @@ func Test_Compare_shouldPass_whenNewPackageReachesFloor(t *testing.T) {
 	t.Parallel()
 
 	// given
-	in := compareInput(measurement(true), measurement(true, coveredPkg("n", 80, 100)), modified("n/x.go"))
+	in := compareInput(measuredBase(), measurement(true, coveredPkg("n", 80, 100)), modified("n/x.go"))
 
 	// when
 	got := ratchet.Compare(in)
@@ -629,7 +638,8 @@ func Test_Compare_shouldReportCoverageFloor_whenFunctionlessPackageGainsFunction
 	t.Parallel()
 
 	// given
-	base := measurement(true, ratchet.Package{Dir: "a", Cognits: []int{}})
+	base := measuredBase()
+	base.Packages = append(base.Packages, ratchet.Package{Dir: "a", Cognits: []int{}})
 	in := compareInput(base, measurement(true, coveredPkg("a", 2, 10)), modified("a/x.go"))
 
 	// when
@@ -752,4 +762,74 @@ func Test_Compare_shouldUseBaseApprovers_whenHeadRulesAddApprover(t *testing.T) 
 
 	// then
 	assert.False(t, got.Allowed)
+}
+
+func Test_Compare_shouldReportCoverageBaseline_whenBaseCoverageMeasuresNothing(t *testing.T) {
+	t.Parallel()
+
+	// given
+	unmeasured := ratchet.Package{Dir: "a", Cognits: []int{1}}
+	in := compareInput(measurement(true, unmeasured), measurement(true, coveredPkg("a", 1, 10)), modified("a/x.go"))
+
+	// when
+	got := ratchet.Compare(in)
+
+	// then
+	assert.Equal(t, []ratchet.Finding{{Metric: ratchet.MetricCoverageBaseline}}, got.Findings)
+}
+
+func Test_Compare_shouldSkipCoverage_whenNeitherSideHasCoverage(t *testing.T) {
+	t.Parallel()
+
+	// given
+	in := compareInput(measurement(false, coveredPkg("a", 8, 10)), measurement(false, coveredPkg("a", 1, 10)), modified("a/x.go"))
+
+	// when
+	got := ratchet.Compare(in)
+
+	// then
+	assert.Empty(t, got.Findings)
+}
+
+func Test_Compare_shouldReportLines_whenOversizedJSXFileGrows(t *testing.T) {
+	t.Parallel()
+
+	// given
+	base := withFiles(measurement(false), scriptFile("web/app.jsx", testTSLineThreshold+1))
+	head := withFiles(measurement(false), scriptFile("web/app.jsx", testTSLineThreshold+2))
+	in := compareInput(base, head, modified("web/app.jsx"))
+
+	// when
+	got := ratchet.Compare(in)
+
+	// then
+	assert.Equal(t, []ratchet.Finding{{Metric: ratchet.MetricLines, Target: "web", Base: 1, Head: 2}}, got.Findings)
+}
+
+func Test_isTracked_shouldReturnWhetherFileCountsAsChange_whenPathIsGiven(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{path: "a/x_test.go", want: true},
+		{path: "a/x.mjs", want: true},
+		{path: "a/x.d.ts", want: false},
+		{path: "a/BUILD.bazel", want: true},
+		{path: "a/README.md", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			// when
+			got := ratchet.IsTracked(tt.path)
+
+			// then
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
