@@ -2,6 +2,7 @@ package testinv
 
 import (
 	"go/ast"
+	"go/token"
 	"path"
 	"strconv"
 	"strings"
@@ -54,13 +55,31 @@ type Check struct {
 	Expected string `json:"expected"`
 }
 
-type imports struct {
-	testify map[string]bool
-	testing string
+type fileScope struct {
+	testify  map[string]bool
+	testing  string
+	fset     *token.FileSet
+	src      []byte
+	bindings []binding
+	structs  map[string]*ast.StructType
 }
 
-func scanImports(f *ast.File) imports {
-	imp := imports{testify: map[string]bool{}, testing: ""}
+func newFileScope(f *ast.File, fset *token.FileSet, src []byte) fileScope {
+	testify, testing := scanImports(f)
+
+	return fileScope{
+		testify:  testify,
+		testing:  testing,
+		fset:     fset,
+		src:      src,
+		bindings: packageBindings(f),
+		structs:  structTypes(f),
+	}
+}
+
+func scanImports(f *ast.File) (map[string]bool, string) {
+	testify := map[string]bool{}
+	testing := ""
 
 	for _, spec := range f.Imports {
 		p, err := strconv.Unquote(spec.Path.Value)
@@ -75,44 +94,44 @@ func scanImports(f *ast.File) imports {
 
 		switch p {
 		case testifyAssertPath, testifyRequirePath:
-			imp.testify[name] = true
+			testify[name] = true
 		case testingPath:
-			imp.testing = name
+			testing = name
 		}
 	}
 
-	return imp
+	return testify, testing
 }
 
-func (imp imports) testingTypeName(expr ast.Expr) string {
+func (sc fileScope) testingTypeName(expr ast.Expr) string {
 	sel, ok := expr.(*ast.SelectorExpr)
 	if !ok {
 		return ""
 	}
 
 	pkg, ok := sel.X.(*ast.Ident)
-	if !ok || imp.testing == "" || pkg.Name != imp.testing {
+	if !ok || sc.testing == "" || pkg.Name != sc.testing {
 		return ""
 	}
 
 	return sel.Sel.Name
 }
 
-func (imp imports) isTestingT(expr ast.Expr) bool {
+func (sc fileScope) isTestingT(expr ast.Expr) bool {
 	if star, ok := expr.(*ast.StarExpr); ok {
 		expr = star.X
 	}
 
-	return isTestingTypeName(imp.testingTypeName(expr))
+	return isTestingTypeName(sc.testingTypeName(expr))
 }
 
-func (imp imports) isTestingTPtr(expr ast.Expr) bool {
+func (sc fileScope) isTestingTPtr(expr ast.Expr) bool {
 	star, ok := expr.(*ast.StarExpr)
 
-	return ok && imp.testingTypeName(star.X) == "T"
+	return ok && sc.testingTypeName(star.X) == "T"
 }
 
-func (imp imports) testingReceivers(fn *ast.FuncDecl) map[string]bool {
+func (sc fileScope) testingReceivers(fn *ast.FuncDecl) map[string]bool {
 	names := map[string]bool{}
 
 	ast.Inspect(fn, func(n ast.Node) bool {
@@ -122,7 +141,7 @@ func (imp imports) testingReceivers(fn *ast.FuncDecl) map[string]bool {
 		}
 
 		for _, field := range ft.Params.List {
-			if !imp.isTestingT(field.Type) {
+			if !sc.isTestingT(field.Type) {
 				continue
 			}
 
@@ -140,11 +159,12 @@ func (imp imports) testingReceivers(fn *ast.FuncDecl) map[string]bool {
 type found struct {
 	checks []Check
 	skips  int
+	runs   []string
 }
 
-func (imp imports) collect(fn *ast.FuncDecl) found {
-	out := found{checks: []Check{}, skips: 0}
-	receivers := imp.testingReceivers(fn)
+func (sc fileScope) collect(fn *ast.FuncDecl) found {
+	out := found{checks: []Check{}, skips: 0, runs: []string{}}
+	receivers := sc.testingReceivers(fn)
 
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
@@ -157,7 +177,7 @@ func (imp imports) collect(fn *ast.FuncDecl) found {
 			return true
 		}
 
-		out = imp.classify(out, sel, receivers)
+		out = sc.classify(out, call, sel, receivers)
 
 		return true
 	})
@@ -165,7 +185,25 @@ func (imp imports) collect(fn *ast.FuncDecl) found {
 	return out
 }
 
-func (imp imports) classify(out found, sel *ast.SelectorExpr, receivers map[string]bool) found {
+func runName(call *ast.CallExpr) (string, bool) {
+	if len(call.Args) == 0 {
+		return "", false
+	}
+
+	lit, ok := call.Args[0].(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
+	}
+
+	name, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		return "", false
+	}
+
+	return name, true
+}
+
+func (sc fileScope) classify(out found, call *ast.CallExpr, sel *ast.SelectorExpr, receivers map[string]bool) found {
 	name := sel.Sel.Name
 
 	if isMockVerifyMethod(name) {
@@ -180,8 +218,13 @@ func (imp imports) classify(out found, sel *ast.SelectorExpr, receivers map[stri
 	}
 
 	switch {
-	case imp.testify[recv.Name]:
-		out.checks = append(out.checks, Check{Kind: strings.TrimSuffix(name, formatSuffix), Expected: ""})
+	case sc.testify[recv.Name]:
+		kind := strings.TrimSuffix(name, formatSuffix)
+		out.checks = append(out.checks, Check{Kind: kind, Expected: sc.expectedArg(kind, call)})
+	case receivers[recv.Name] && name == "Run":
+		if run, ok := runName(call); ok {
+			out.runs = append(out.runs, run)
+		}
 	case receivers[recv.Name] && isTFailMethod(name):
 		out.checks = append(out.checks, Check{Kind: kindTFail, Expected: ""})
 	case receivers[recv.Name] && isTSkipMethod(name):

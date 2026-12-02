@@ -3,6 +3,7 @@ package testinv_test
 import (
 	"fmt"
 	"go/scanner"
+	"io/fs"
 	"os"
 	"testing"
 
@@ -38,6 +39,25 @@ func inventory(t *testing.T, files ...string) ([]testinv.Func, error) {
 	}
 
 	return got, nil
+}
+
+func single(t *testing.T, file string) testinv.Func {
+	t.Helper()
+
+	got, err := inventory(t, file)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+
+	return got[0]
+}
+
+func expectedOf(t *testing.T, file string) string {
+	t.Helper()
+
+	got := single(t, file)
+	require.Len(t, got.Checks, 1)
+
+	return got.Checks[0].Expected
 }
 
 func kinds(f testinv.Func) []string {
@@ -250,44 +270,99 @@ func Test_Go_shouldRecordBuildConstraint_whenFileHasGoBuildLine(t *testing.T) {
 	assert.Equal(t, "medium", got[0].Build)
 }
 
-func Test_Go_shouldMarkOnlyTestXxxAsTest_whenFileHasHelpersAndTestMain(t *testing.T) {
+func testFlags(t *testing.T) map[string]bool {
+	t.Helper()
+
+	got, err := inventory(t, "svc/names_test.go")
+	require.NoError(t, err)
+
+	flags := map[string]bool{}
+	for _, f := range got {
+		flags[f.Name] = f.Test
+	}
+
+	return flags
+}
+
+func Test_Go_shouldMarkAsTest_whenFuncIsTestXxxWithTestingTPtr(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		want bool
 	}{
-		{name: "Test_Foo", want: true},
-		{name: "TestFoo", want: true},
-		{name: "Testfoo", want: false},
-		{name: "TestMain", want: false},
-		{name: "TestTwo", want: false},
-		{name: "TestTB", want: false},
-		{name: "helper", want: false},
+		{name: "Test_Foo"},
+		{name: "TestFoo"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			// given
-			file := "svc/names_test.go"
+			flags := testFlags(t)
 
 			// when
-			got, err := inventory(t, file)
+			isTest, ok := flags[tt.name]
 
 			// then
-			require.NoError(t, err)
-
-			isTest := map[string]bool{}
-			for _, f := range got {
-				isTest[f.Name] = f.Test
-			}
-
-			gotTest, ok := isTest[tt.name]
 			require.True(t, ok, "function %s missing from inventory", tt.name)
-			assert.Equal(t, tt.want, gotTest)
+			assert.True(t, isTest)
 		})
 	}
+}
+
+func Test_Go_shouldNotMarkAsTest_whenFuncIsNotTestXxx(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+	}{
+		{name: "Testfoo"},
+		{name: "TestMain"},
+		{name: "TestTwo"},
+		{name: "TestTB"},
+		{name: "helper"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			flags := testFlags(t)
+
+			// when
+			isTest, ok := flags[tt.name]
+
+			// then
+			require.True(t, ok, "function %s missing from inventory", tt.name)
+			assert.False(t, isTest)
+		})
+	}
+}
+
+func Test_Go_shouldReturnError_whenFileCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	// given
+	file := "svc/missing_test.go"
+
+	// when
+	_, err := inventory(t, file)
+
+	// then
+	require.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+func Test_Go_shouldCountTFail_whenTestingIsImportedUnderAlias(t *testing.T) {
+	t.Parallel()
+
+	// given
+	file := "svc/tt_alias_test.go"
+
+	// when
+	got := single(t, file)
+
+	// then
+	assert.Equal(t, []string{"t.Fail"}, kinds(got))
 }
 
 func Test_Go_shouldSkipFile_whenFileIsGenerated(t *testing.T) {

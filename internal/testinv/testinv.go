@@ -68,7 +68,9 @@ func inventoryFile(fsys fs.FS, file string) ([]Func, error) {
 		return nil, fmt.Errorf("read %s: %w", file, err)
 	}
 
-	f, err := parser.ParseFile(token.NewFileSet(), file, src, parser.ParseComments)
+	fset := token.NewFileSet()
+
+	f, err := parser.ParseFile(fset, file, src, parser.ParseComments)
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", file, err)
 	}
@@ -78,7 +80,7 @@ func inventoryFile(fsys fs.FS, file string) ([]Func, error) {
 		return funcs, nil
 	}
 
-	imp := scanImports(f)
+	sc := newFileScope(f, fset, src)
 	build := buildConstraint(f)
 
 	for _, decl := range f.Decls {
@@ -87,19 +89,20 @@ func inventoryFile(fsys fs.FS, file string) ([]Func, error) {
 			continue
 		}
 
-		got := imp.collect(fn)
+		got := sc.collect(fn)
+		rows := sc.tableRows(fn)
 		funcs = append(funcs, Func{
 			Dir:         path.Dir(file),
 			Pkg:         f.Name.Name,
 			Name:        source.GoFuncName(fn),
 			File:        file,
 			Build:       build,
-			Test:        imp.isTestFunc(fn),
+			Test:        sc.isTestFunc(fn),
 			Checks:      got.checks,
 			Skips:       got.skips,
-			Cases:       0,
-			Runs:        nil,
-			Expected:    nil,
+			Cases:       len(rows),
+			Runs:        got.runs,
+			Expected:    sc.wantFields(rows),
 			Fingerprint: "",
 		})
 	}
@@ -123,13 +126,13 @@ func buildConstraint(f *ast.File) string {
 	return ""
 }
 
-func (imp imports) isTestFunc(fn *ast.FuncDecl) bool {
+func (sc fileScope) isTestFunc(fn *ast.FuncDecl) bool {
 	if fn.Recv != nil || fn.Type.Params == nil || len(fn.Type.Params.List) != 1 {
 		return false
 	}
 
 	param := fn.Type.Params.List[0]
-	if len(param.Names) > 1 || !imp.isTestingTPtr(param.Type) {
+	if len(param.Names) > 1 || !sc.isTestingTPtr(param.Type) {
 		return false
 	}
 
