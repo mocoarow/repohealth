@@ -3,6 +3,8 @@ package source
 import (
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/types"
 	"path"
 	"strings"
 
@@ -85,6 +87,13 @@ func GoProduction(cfg config.Config, file string) bool {
 	return ok && k.Lang == Go && !k.Test
 }
 
+// GoTest reports whether file is a Go test source that measurements read.
+func GoTest(cfg config.Config, file string) bool {
+	k, ok := Classify(cfg, file)
+
+	return ok && k.Lang == Go && k.Test
+}
+
 // ScriptProduction reports whether file is a non-test script source that measurements read.
 func ScriptProduction(cfg config.Config, file string) bool {
 	k, ok := Classify(cfg, file)
@@ -99,6 +108,28 @@ func IsScript(file string) bool {
 		return !strings.HasSuffix(file, ".d.ts")
 	default:
 		return false
+	}
+}
+
+// GoFuncName returns the name of fn, qualified with its receiver type for a method.
+func GoFuncName(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return fn.Name.Name
+	}
+
+	return "(" + recvName(fn.Recv.List[0].Type) + ")." + fn.Name.Name
+}
+
+func recvName(expr ast.Expr) string {
+	switch t := expr.(type) {
+	case *ast.StarExpr:
+		return "*" + recvName(t.X)
+	case *ast.IndexExpr:
+		return recvName(t.X)
+	case *ast.IndexListExpr:
+		return recvName(t.X)
+	default:
+		return types.ExprString(expr)
 	}
 }
 
