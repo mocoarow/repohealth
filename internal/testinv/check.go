@@ -14,8 +14,6 @@ const (
 	testifyMockPath    = "github.com/stretchr/testify/mock"
 	testingPath        = "testing"
 
-	kindTFail = "t.Fail"
-
 	formatSuffix = "f"
 )
 
@@ -234,7 +232,7 @@ func (sc fileScope) classify(out found, call *ast.CallExpr, sel *ast.SelectorExp
 			out.runs = append(out.runs, run)
 		}
 	case receivers[recv.Name] && isTFailMethod(name):
-		out.checks = append(out.checks, Check{Kind: kindTFail, Expected: ""})
+		out.checks = append(out.checks, Check{Kind: KindTFail, Expected: ""})
 	case receivers[recv.Name] && isTSkipMethod(name):
 		out.skips++
 	}

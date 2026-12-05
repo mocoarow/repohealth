@@ -127,6 +127,48 @@ func Test_GoProduction_shouldReportFalse_whenFileIsNotNonTestGo(t *testing.T) {
 	}
 }
 
+func Test_IsGoProduction_shouldReportTrue_whenPathIsNonTestGo(t *testing.T) {
+	t.Parallel()
+
+	// given
+	file := "svc/domain/user.go"
+
+	// when
+	got := source.IsGoProduction(file)
+
+	// then
+	assert.True(t, got)
+}
+
+func Test_IsGoProduction_shouldReportFalse_whenPathIsNotBuiltNonTestGo(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		file string
+	}{
+		{name: "go test", file: "svc/domain/user_test.go"},
+		{name: "script", file: "svc/app/a.ts"},
+		{name: "testdata", file: "svc/testdata/x.go"},
+		{name: "underscore dir", file: "svc/_old/x.go"},
+		{name: "dot dir", file: ".tools/x.go"},
+		{name: "underscore file", file: "p/_x.go"},
+		{name: "dot file", file: "p/.x.go"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			// when
+			got := source.IsGoProduction(tt.file)
+
+			// then
+			assert.False(t, got)
+		})
+	}
+}
+
 func firstFunc(t *testing.T, src string) *ast.FuncDecl {
 	t.Helper()
 

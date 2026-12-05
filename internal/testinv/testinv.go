@@ -81,7 +81,7 @@ func inventoryFile(fsys fs.FS, file string) ([]Func, error) {
 	}
 
 	sc := newFileScope(f, fset, src)
-	build := buildConstraint(f)
+	build := fileConstraint(file, buildConstraint(f))
 
 	for _, decl := range f.Decls {
 		fn, ok := decl.(*ast.FuncDecl)

@@ -7,14 +7,6 @@ import (
 )
 
 const (
-	kindExpect      = "EXPECT"
-	kindExpectValue = "EXPECT.value"
-	kindExpectAny   = "EXPECT.any"
-	kindTimes       = "Times"
-	kindMaybe       = "Maybe"
-	kindNewMock     = "NewMock"
-	kindBareMock    = "BareMock"
-
 	expecterName   = "EXPECT"
 	onName         = "On"
 	newName        = "new"
@@ -75,12 +67,12 @@ func (sc fileScope) isAnyMatcher(expr ast.Expr) bool {
 
 func (sc fileScope) argChecks(args []ast.Expr) []Check {
 	checks := make([]Check, 0, 1+len(args))
-	checks = append(checks, Check{Kind: kindExpect, Expected: ""})
+	checks = append(checks, Check{Kind: KindExpect, Expected: ""})
 
 	for _, arg := range args {
-		kind := kindExpectValue
+		kind := KindExpectValue
 		if sc.isAnyMatcher(arg) {
-			kind = kindExpectAny
+			kind = KindExpectAny
 		}
 
 		checks = append(checks, Check{Kind: kind, Expected: ""})
@@ -114,12 +106,12 @@ func (sc fileScope) selectorMockChecks(call *ast.CallExpr, sel *ast.SelectorExpr
 		return sc.argChecks(call.Args)
 	case isMockConstructor(name):
 		if passesT(call, receivers) {
-			return []Check{{Kind: kindNewMock, Expected: ""}}
+			return []Check{{Kind: KindNewMock, Expected: ""}}
 		}
 	case isCountMethod(name, len(call.Args)):
-		return []Check{{Kind: kindTimes, Expected: ""}}
+		return []Check{{Kind: KindTimes, Expected: ""}}
 	case name == maybeName && len(call.Args) == 0:
-		return []Check{{Kind: kindMaybe, Expected: ""}}
+		return []Check{{Kind: KindMaybe, Expected: ""}}
 	case name == onName && len(call.Args) > 0 && isStringLit(call.Args[0]):
 		return sc.argChecks(call.Args[1:])
 	}
@@ -154,11 +146,11 @@ func (sc fileScope) mockCallChecks(call *ast.CallExpr, receivers map[string]bool
 	switch fn := unwrapIndex(call.Fun).(type) {
 	case *ast.Ident:
 		if fn.Name == newName && len(call.Args) == 1 && isMockTypeName(baseName(call.Args[0])) {
-			return []Check{{Kind: kindBareMock, Expected: ""}}
+			return []Check{{Kind: KindBareMock, Expected: ""}}
 		}
 
 		if isMockConstructor(fn.Name) && passesT(call, receivers) {
-			return []Check{{Kind: kindNewMock, Expected: ""}}
+			return []Check{{Kind: KindNewMock, Expected: ""}}
 		}
 	case *ast.SelectorExpr:
 		return sc.selectorMockChecks(call, fn, receivers)
@@ -173,5 +165,5 @@ func bareMockChecks(lit *ast.CompositeLit) []Check {
 		return nil
 	}
 
-	return []Check{{Kind: kindBareMock, Expected: ""}}
+	return []Check{{Kind: KindBareMock, Expected: ""}}
 }

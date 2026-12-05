@@ -2,6 +2,7 @@ package ratchet_test
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -30,6 +31,12 @@ func Test_Metric_String_shouldReturnName_whenMetricIsKnown(t *testing.T) {
 		{ratchet.MetricCognit, "cognit"},
 		{ratchet.MetricLines, "lines"},
 		{ratchet.MetricExcluded, "excluded"},
+		{ratchet.MetricTestRemoved, "test-removed"},
+		{ratchet.MetricCaseRemoved, "case-removed"},
+		{ratchet.MetricCheckRemoved, "check-removed"},
+		{ratchet.MetricCheckWeakened, "check-weakened"},
+		{ratchet.MetricTestDisabled, "test-disabled"},
+		{ratchet.MetricExpectedChanged, "expected-changed"},
 	}
 
 	for _, tt := range tests {
@@ -74,9 +81,9 @@ func Test_WriteSummary_shouldListFindings_whenResultHasFindings(t *testing.T) {
 	// then
 	want := "## Health ratchet\n\n" +
 		"Head `" + summaryPRHead + "`, base `" + summaryBaseRev + "`.\n\n" +
-		"| Metric | Target | Base | Head | Allowed |\n" +
-		"| --- | --- | ---: | ---: | --- |\n" +
-		"| cognit | a, b | 3 | 7.5 | no |\n"
+		"| Metric | Target | Detail | Base | Head | Allowed |\n" +
+		"| --- | --- | --- | ---: | ---: | --- |\n" +
+		"| cognit | a, b |  | 3 | 7.5 | no |\n"
 	assert.Equal(t, want, w.String())
 }
 
@@ -91,7 +98,7 @@ func Test_WriteSummary_shouldMarkAllowed_whenResultIsAllowed(t *testing.T) {
 	require.NoError(t, ratchet.WriteSummary(w, summaryPRHead, summaryBaseRev, r))
 
 	// then
-	assert.Contains(t, w.String(), "| excluded |  | 1 | 5 | yes |\n")
+	assert.Contains(t, w.String(), "| excluded |  |  | 1 | 5 | yes |\n")
 }
 
 func Test_WriteSummary_shouldEscapeTableCell_whenTargetHasSpecialCharacter(t *testing.T) {
@@ -147,6 +154,193 @@ func Test_WriteAnnotations_shouldRoundNumbers_whenValueHasManyDecimals(t *testin
 			assert.Equal(t, tt.want, w.String())
 		})
 	}
+}
+
+func Test_WriteSummary_shouldShowDetail_whenFindingHasDetail(t *testing.T) {
+	t.Parallel()
+
+	// given
+	r := ratchet.Result{Findings: []ratchet.Finding{
+		{Metric: ratchet.MetricCheckWeakened, Target: "p/p.TestA", Base: 1, Head: 0, Detail: "a|b"},
+	}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteSummary(w, summaryPRHead, summaryBaseRev, r))
+
+	// then
+	assert.Contains(t, w.String(), "| check-weakened | p/p.TestA | ` a\\|b ` | 1 | 0 | no |\n")
+}
+
+func Test_WriteAnnotations_shouldAppendDetail_whenFindingHasDetail(t *testing.T) {
+	t.Parallel()
+
+	// given
+	r := ratchet.Result{Findings: []ratchet.Finding{
+		{Metric: ratchet.MetricCheckWeakened, Target: "p/p.TestA", Base: 1, Head: 0, Detail: "ErrorIs -> NoError"},
+	}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteAnnotations(w, r))
+
+	// then
+	assert.Equal(t, "::error title=ratchet::check-weakened p/p.TestA: 1 -> 0 (ErrorIs -> NoError)\n", w.String())
+}
+
+func Test_WriteAnnotations_shouldAddFile_whenFindingHasFile(t *testing.T) {
+	t.Parallel()
+
+	// given
+	r := ratchet.Result{Findings: []ratchet.Finding{
+		{Metric: ratchet.MetricCheckRemoved, Target: "p/p.TestA", Base: 1, Head: 0, Detail: "Equal", File: "p/x_test.go"},
+	}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteAnnotations(w, r))
+
+	// then
+	assert.Equal(t, "::error file=p/x_test.go,title=ratchet::check-removed p/p.TestA: 1 -> 0 (Equal)\n", w.String())
+}
+
+func Test_WriteAnnotations_shouldEscapeFile_whenFileHasPropertyCharacters(t *testing.T) {
+	t.Parallel()
+
+	// given
+	r := ratchet.Result{Findings: []ratchet.Finding{{Metric: ratchet.MetricTestRemoved, Target: "p/p.TestA", Base: 1, File: "a,b:c%"}}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteAnnotations(w, r))
+
+	// then
+	assert.Equal(t, "::error file=a%2Cb%3Ac%25,title=ratchet::test-removed p/p.TestA: 1 -> 0\n", w.String())
+}
+
+func Test_WriteAnnotations_shouldOmitNumbers_whenFindingHasOnlyDetail(t *testing.T) {
+	t.Parallel()
+
+	// given
+	r := ratchet.Result{Findings: []ratchet.Finding{
+		{Metric: ratchet.MetricTestDisabled, Target: "p/p.TestA", Detail: "build constraint added: manual", File: "p/x_test.go"},
+	}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteAnnotations(w, r))
+
+	// then
+	assert.Equal(t, "::error file=p/x_test.go,title=ratchet::test-disabled p/p.TestA: build constraint added: manual\n", w.String())
+}
+
+func Test_WriteSummary_shouldLeaveNumbersEmpty_whenFindingHasOnlyDetail(t *testing.T) {
+	t.Parallel()
+
+	// given
+	r := ratchet.Result{Findings: []ratchet.Finding{
+		{Metric: ratchet.MetricTestDisabled, Target: "p/p.TestA", Detail: "build constraint added: manual", File: "p/x_test.go"},
+	}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteSummary(w, summaryPRHead, summaryBaseRev, r))
+
+	// then
+	assert.Contains(t, w.String(), "| test-disabled | p/p.TestA | ` build constraint added: manual ` |  |  | no |\n")
+}
+
+func longExpectedFinding() ratchet.Finding {
+	return ratchet.Finding{
+		Metric: ratchet.MetricExpectedChanged, Target: "p/p.TestA", Base: 1, Head: 0,
+		Detail: strings.Repeat("あ", ratchet.MaxExpectedDetail+1),
+	}
+}
+
+func Test_WriteSummary_shouldTruncateDetail_whenExpectedIsLong(t *testing.T) {
+	t.Parallel()
+
+	// given
+	r := ratchet.Result{Findings: []ratchet.Finding{longExpectedFinding()}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteSummary(w, summaryPRHead, summaryBaseRev, r))
+
+	// then
+	assert.Contains(t, w.String(), "| ` "+strings.Repeat("あ", ratchet.MaxExpectedDetail)+"… ` |")
+}
+
+func Test_WriteAnnotations_shouldTruncateDetail_whenExpectedIsLong(t *testing.T) {
+	t.Parallel()
+
+	// given
+	r := ratchet.Result{Findings: []ratchet.Finding{longExpectedFinding()}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteAnnotations(w, r))
+
+	// then
+	assert.Equal(t, "::error title=ratchet::expected-changed p/p.TestA: 1 -> 0 ("+strings.Repeat("あ", ratchet.MaxExpectedDetail)+"…)\n", w.String())
+}
+
+func Test_WriteSummary_shouldKeepDetail_whenExpectedFitsLimit(t *testing.T) {
+	t.Parallel()
+
+	// given
+	detail := strings.Repeat("あ", ratchet.MaxExpectedDetail)
+	r := ratchet.Result{Findings: []ratchet.Finding{{Metric: ratchet.MetricExpectedChanged, Target: "p/p.TestA", Base: 1, Detail: detail}}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteSummary(w, summaryPRHead, summaryBaseRev, r))
+
+	// then
+	assert.Contains(t, w.String(), "| ` "+detail+" ` | 1 | 0 |")
+}
+
+func Test_WriteSummary_shouldKeepDetail_whenNonExpectedDetailIsLong(t *testing.T) {
+	t.Parallel()
+
+	// given
+	detail := strings.Repeat("あ", ratchet.MaxExpectedDetail+1)
+	r := ratchet.Result{Findings: []ratchet.Finding{{Metric: ratchet.MetricCaseRemoved, Target: "p/p.TestA", Base: 1, Detail: detail}}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteSummary(w, summaryPRHead, summaryBaseRev, r))
+
+	// then
+	assert.Contains(t, w.String(), "| ` "+detail+" ` | 1 | 0 |")
+}
+
+func Test_WriteSummary_shouldRenderDetailAsCode_whenDetailHasMarkdown(t *testing.T) {
+	t.Parallel()
+
+	// given
+	r := ratchet.Result{Findings: []ratchet.Finding{{Metric: ratchet.MetricExpectedChanged, Target: "p/p.TestA", Base: 1, Detail: `want="**x**"`}}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteSummary(w, summaryPRHead, summaryBaseRev, r))
+
+	// then
+	assert.Contains(t, w.String(), "| ` want=\"**x**\" ` | 1 | 0 |")
+}
+
+func Test_WriteSummary_shouldLengthenCodeFence_whenDetailHasBackticks(t *testing.T) {
+	t.Parallel()
+
+	// given
+	r := ratchet.Result{Findings: []ratchet.Finding{{Metric: ratchet.MetricExpectedChanged, Target: "p/p.TestA", Base: 1, Detail: "a`b``c"}}}
+	w := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, ratchet.WriteSummary(w, summaryPRHead, summaryBaseRev, r))
+
+	// then
+	assert.Contains(t, w.String(), "| ``` a`b``c ``` | 1 | 0 |")
 }
 
 func Test_WriteSummary_shouldSayNotJudged_whenResultIsSkipped(t *testing.T) {

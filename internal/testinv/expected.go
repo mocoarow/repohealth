@@ -15,9 +15,10 @@ const (
 // expectedArgPos is the position of the expected argument, counting t as 0; zero means none.
 func expectedArgPos(kind string) int {
 	switch kind {
-	case "Equal", "EqualValues", "Exactly", "JSONEq", "YAMLEq", "ElementsMatch", "NotEqual":
+	case KindEqual, KindEqualValues, KindExactly, KindJSONEq, KindYAMLEq, KindElementsMatch, KindNotEqual:
 		return expectedArgSecond
-	case "ErrorIs", "NotErrorIs", "ErrorAs", "ErrorContains", "EqualError", "Len", "Contains", "NotContains", "Subset":
+	case KindErrorIs, KindNotErrorIs, KindErrorAs, KindErrorContains, KindEqualError,
+		KindLen, KindContains, KindNotContains, KindSubset:
 		return expectedArgThird
 	default:
 		return 0
