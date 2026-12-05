@@ -3,6 +3,8 @@ package source
 import (
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/types"
 	"path"
 	"strings"
 
@@ -15,6 +17,13 @@ var ErrUnknownLang = errors.New("unknown language")
 const (
 	goName     = "go"
 	scriptName = "ts"
+)
+
+const (
+	// GoExt is the extension of Go source files.
+	GoExt = ".go"
+	// GoTestSuffix ends the name of Go test files.
+	GoTestSuffix = "_test.go"
 )
 
 // Lang is the language of a source file.
@@ -67,8 +76,8 @@ func Classify(cfg config.Config, file string) (Kind, bool) {
 	}
 
 	switch {
-	case strings.HasSuffix(file, ".go") && !ignoredByGo(path.Dir(file)):
-		return Kind{Lang: Go, Test: strings.HasSuffix(file, "_test.go")}, true
+	case strings.HasSuffix(file, GoExt) && !ignoredByGo(path.Dir(file)):
+		return Kind{Lang: Go, Test: strings.HasSuffix(file, GoTestSuffix)}, true
 	case IsScript(file):
 		base := path.Base(file)
 
@@ -83,6 +92,20 @@ func GoProduction(cfg config.Config, file string) bool {
 	k, ok := Classify(cfg, file)
 
 	return ok && k.Lang == Go && !k.Test
+}
+
+// IsGoProduction reports whether file is a non-test Go source that the go command reads, whatever the configuration:
+// not under testdata, and neither the file nor a directory named with a leading dot or underscore.
+func IsGoProduction(file string) bool {
+	return path.Ext(file) == GoExt && !strings.HasSuffix(file, GoTestSuffix) &&
+		!ignoredByGo(path.Dir(file)) && !hiddenName(path.Base(file))
+}
+
+// GoTest reports whether file is a Go test source that measurements read.
+func GoTest(cfg config.Config, file string) bool {
+	k, ok := Classify(cfg, file)
+
+	return ok && k.Lang == Go && k.Test
 }
 
 // ScriptProduction reports whether file is a non-test script source that measurements read.
@@ -102,12 +125,39 @@ func IsScript(file string) bool {
 	}
 }
 
+// GoFuncName returns the name of fn, qualified with its receiver type for a method.
+func GoFuncName(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return fn.Name.Name
+	}
+
+	return "(" + recvName(fn.Recv.List[0].Type) + ")." + fn.Name.Name
+}
+
+func recvName(expr ast.Expr) string {
+	switch t := expr.(type) {
+	case *ast.StarExpr:
+		return "*" + recvName(t.X)
+	case *ast.IndexExpr:
+		return recvName(t.X)
+	case *ast.IndexListExpr:
+		return recvName(t.X)
+	default:
+		return types.ExprString(expr)
+	}
+}
+
 func ignoredByGo(dir string) bool {
 	for elem := range strings.SplitSeq(dir, "/") {
-		if elem == "testdata" || (elem != "." && (strings.HasPrefix(elem, ".") || strings.HasPrefix(elem, "_"))) {
+		if elem == "testdata" || (elem != "." && hiddenName(elem)) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// hiddenName reports a directory or file name that the go command skips.
+func hiddenName(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }

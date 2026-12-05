@@ -1,6 +1,9 @@
 package source_test
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -117,6 +120,147 @@ func Test_GoProduction_shouldReportFalse_whenFileIsNotNonTestGo(t *testing.T) {
 
 			// when
 			got := source.GoProduction(cfg, tt.file)
+
+			// then
+			assert.False(t, got)
+		})
+	}
+}
+
+func Test_IsGoProduction_shouldReportTrue_whenPathIsNonTestGo(t *testing.T) {
+	t.Parallel()
+
+	// given
+	file := "svc/domain/user.go"
+
+	// when
+	got := source.IsGoProduction(file)
+
+	// then
+	assert.True(t, got)
+}
+
+func Test_IsGoProduction_shouldReportFalse_whenPathIsNotBuiltNonTestGo(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		file string
+	}{
+		{name: "go test", file: "svc/domain/user_test.go"},
+		{name: "script", file: "svc/app/a.ts"},
+		{name: "testdata", file: "svc/testdata/x.go"},
+		{name: "underscore dir", file: "svc/_old/x.go"},
+		{name: "dot dir", file: ".tools/x.go"},
+		{name: "underscore file", file: "p/_x.go"},
+		{name: "dot file", file: "p/.x.go"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			// when
+			got := source.IsGoProduction(tt.file)
+
+			// then
+			assert.False(t, got)
+		})
+	}
+}
+
+func firstFunc(t *testing.T, src string) *ast.FuncDecl {
+	t.Helper()
+
+	f, err := parser.ParseFile(token.NewFileSet(), "a.go", "package a\n"+src, 0)
+	require.NoError(t, err)
+
+	for _, decl := range f.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			return fn
+		}
+	}
+
+	require.FailNow(t, "no function in source")
+
+	return nil
+}
+
+func Test_GoFuncName_shouldQualifyWithReceiverType_whenFuncIsMethod(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{name: "value receiver", src: "func (m aMocks) run() {}", want: "(aMocks).run"},
+		{name: "pointer receiver", src: "func (m *aMocks) run() {}", want: "(*aMocks).run"},
+		{name: "generic receiver", src: "func (l *L[E]) run() {}", want: "(*L).run"},
+		{name: "generic receiver with two type params", src: "func (m M[K, V]) run() {}", want: "(M).run"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			fn := firstFunc(t, tt.src)
+
+			// when
+			got := source.GoFuncName(fn)
+
+			// then
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func Test_GoFuncName_shouldReturnPlainName_whenFuncHasNoReceiver(t *testing.T) {
+	t.Parallel()
+
+	// given
+	fn := firstFunc(t, "func run() {}")
+
+	// when
+	got := source.GoFuncName(fn)
+
+	// then
+	assert.Equal(t, "run", got)
+}
+
+func Test_GoTest_shouldReportTrue_whenFileIsGoTest(t *testing.T) {
+	t.Parallel()
+
+	// given
+	cfg := testConfig()
+
+	// when
+	got := source.GoTest(cfg, "svc/domain/user_test.go")
+
+	// then
+	assert.True(t, got)
+}
+
+func Test_GoTest_shouldReportFalse_whenFileIsNotGoTest(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		file string
+	}{
+		{name: "go production", file: "svc/domain/user.go"},
+		{name: "script test", file: "svc/app/a.test.ts"},
+		{name: "go testdata", file: "svc/domain/testdata/x_test.go"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			cfg := testConfig()
+
+			// when
+			got := source.GoTest(cfg, tt.file)
 
 			// then
 			assert.False(t, got)

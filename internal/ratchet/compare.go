@@ -33,6 +33,20 @@ const (
 	MetricLines
 	// MetricExcluded means the lines left out by the exclude patterns grew.
 	MetricExcluded
+	// MetricTestRemoved means a test function of the base has no counterpart in the head.
+	MetricTestRemoved
+	// MetricCaseRemoved means a test lost table rows or literal subtest names.
+	MetricCaseRemoved
+	// MetricCheckRemoved means a function lost assertions of a kind without a replacement in the same family.
+	MetricCheckRemoved
+	// MetricCheckWeakened means a function replaced assertions with weaker ones, or added Maybe to a mock expectation.
+	MetricCheckWeakened
+	// MetricTestDisabled means a function gained skips, a test gained or changed its build constraint,
+	// or a test stopped being a test.
+	MetricTestDisabled
+	// MetricExpectedChanged means an expected value disappeared while the pull request changed non-test Go files
+	// that the go command reads.
+	MetricExpectedChanged
 )
 
 const (
@@ -44,13 +58,18 @@ const (
 // Finding is one way the head is worse than the base.
 type Finding struct {
 	Metric Metric
-	// Target names the directories involved; empty when the finding is not about directories.
+	// Target names the directories involved, or the key of the function for a test finding;
+	// empty when the finding is about neither.
 	Target     string
 	Base, Head float64
+	// Detail says what changed within the target; empty when the numbers say enough.
+	Detail string
+	// File is the test file a test finding points at; empty for other findings.
+	File string
 }
 
 func newFinding(metric Metric, target string, base, head float64) Finding {
-	return Finding{Metric: metric, Target: target, Base: base, Head: head}
+	return Finding{Metric: metric, Target: target, Base: base, Head: head, Detail: "", File: ""}
 }
 
 // CompareInput is what Compare needs.
@@ -89,6 +108,7 @@ func Compare(in CompareInput) Result {
 		lineFindings(in.Base, in.Head, dirs, *rules),
 		excludedFindings(in.Base, in.Head),
 		coverageFindings(in, dirs),
+		weakeningFindings(in, *rules),
 	)
 
 	if findings == nil {
@@ -96,7 +116,12 @@ func Compare(in CompareInput) Result {
 	}
 
 	slices.SortFunc(findings, func(a, b Finding) int {
-		return cmp.Or(cmp.Compare(a.Metric, b.Metric), cmp.Compare(a.Target, b.Target))
+		return cmp.Or(
+			cmp.Compare(a.Metric, b.Metric),
+			cmp.Compare(a.Target, b.Target),
+			cmp.Compare(a.Detail, b.Detail),
+			cmp.Compare(a.File, b.File),
+		)
 	})
 
 	return Result{
@@ -125,7 +150,7 @@ func isTracked(p string) bool {
 		return false
 	}
 
-	return path.Ext(p) == ".go" || source.IsScript(p) || path.Base(p) == buildFile
+	return path.Ext(p) == source.GoExt || source.IsScript(p) || path.Base(p) == buildFile
 }
 
 func configFindings(base, head config.Rules) []Finding {

@@ -17,29 +17,39 @@ const (
 	displayDecimals  = 2
 	yes              = "yes"
 	no               = "no"
+	// maxExpectedDetail is how many characters of an expected-changed expression the reports show.
+	maxExpectedDetail = 80
+	ellipsis          = "…"
+	// maxShownAnnotations is how many error or warning annotations GitHub shows for one step.
+	maxShownAnnotations = 10
+	overflowText        = "GitHub shows only %d annotations; see the Step Summary for all %d findings."
 )
 
 // String returns the name of the metric used in annotations and the summary.
 func (m Metric) String() string {
-	switch m {
-	case MetricConfig:
-		return "config"
-	case MetricCoverageBaseline:
-		return "coverage-baseline"
-	case MetricCoverage:
-		return "coverage"
-	case MetricCoverageFloor:
-		return "coverage-floor"
-	case MetricCoverageLost:
-		return "coverage-lost"
-	case MetricCognit:
-		return "cognit"
-	case MetricLines:
-		return "lines"
-	case MetricExcluded:
-		return "excluded"
-	default:
-		return fmt.Sprintf("metric(%d)", int(m))
+	if name, ok := metricNames()[m]; ok {
+		return name
+	}
+
+	return fmt.Sprintf("metric(%d)", int(m))
+}
+
+func metricNames() map[Metric]string {
+	return map[Metric]string{
+		MetricConfig:           "config",
+		MetricCoverageBaseline: "coverage-baseline",
+		MetricCoverage:         "coverage",
+		MetricCoverageFloor:    "coverage-floor",
+		MetricCoverageLost:     "coverage-lost",
+		MetricCognit:           "cognit",
+		MetricLines:            "lines",
+		MetricExcluded:         "excluded",
+		MetricTestRemoved:      "test-removed",
+		MetricCaseRemoved:      "case-removed",
+		MetricCheckRemoved:     "check-removed",
+		MetricCheckWeakened:    "check-weakened",
+		MetricTestDisabled:     "test-disabled",
+		MetricExpectedChanged:  "expected-changed",
 	}
 }
 
@@ -48,8 +58,37 @@ func escapeCommand(s string) string {
 	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(s)
 }
 
+// escapeProperty protects a property value of a GitHub workflow command.
+func escapeProperty(s string) string {
+	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C").Replace(s)
+}
+
 func escapeCell(s string) string {
 	return strings.NewReplacer("|", `\|`, "\r", " ", "\n", " ").Replace(s)
+}
+
+// codeCell shows s verbatim in a table cell: the fence is one backtick longer than any run inside s.
+func codeCell(s string) string {
+	if s == "" {
+		return ""
+	}
+
+	longest, run := 0, 0
+
+	for _, r := range s {
+		if r != '`' {
+			run = 0
+
+			continue
+		}
+
+		run++
+		longest = max(longest, run)
+	}
+
+	fence := strings.Repeat("`", longest+1)
+
+	return fence + " " + escapeCell(s) + " " + fence
 }
 
 func formatNumber(v float64) string {
@@ -68,23 +107,66 @@ func WriteAnnotations(w io.Writer, r Result) error {
 	}
 
 	for _, f := range r.Findings {
-		subject := f.Metric.String()
-		if f.Target != "" {
-			subject += " " + f.Target
-		}
-
-		msg := fmt.Sprintf("%s: %s -> %s", subject, formatNumber(f.Base), formatNumber(f.Head))
-
-		if err := writeAnnotation(w, level, msg); err != nil {
+		if err := writeFileAnnotation(w, level, f.File, annotationMessage(f)); err != nil {
 			return err
 		}
+	}
+
+	if len(r.Findings) > maxShownAnnotations {
+		return writeAnnotation(w, annotationNotice, fmt.Sprintf(overflowText, maxShownAnnotations, len(r.Findings)))
 	}
 
 	return nil
 }
 
+func annotationMessage(f Finding) string {
+	subject := f.Metric.String()
+	if f.Target != "" {
+		subject += " " + f.Target
+	}
+
+	detail := displayDetail(f)
+	if detailOnly(f) {
+		return subject + ": " + detail
+	}
+
+	msg := fmt.Sprintf("%s: %s -> %s", subject, formatNumber(f.Base), formatNumber(f.Head))
+	if detail != "" {
+		msg += " (" + detail + ")"
+	}
+
+	return msg
+}
+
+// detailOnly reports a finding whose numbers carry no meaning, so the reports show only its detail.
+func detailOnly(f Finding) bool {
+	return f.Detail != "" && f.Base == 0 && f.Head == 0
+}
+
+func displayDetail(f Finding) string {
+	if f.Metric != MetricExpectedChanged {
+		return f.Detail
+	}
+
+	runes := []rune(f.Detail)
+	if len(runes) <= maxExpectedDetail {
+		return f.Detail
+	}
+
+	return string(runes[:maxExpectedDetail]) + ellipsis
+}
+
 func writeAnnotation(w io.Writer, level, msg string) error {
-	if _, err := fmt.Fprintf(w, "::%s title=%s::%s\n", level, annotationTitle, escapeCommand(msg)); err != nil {
+	return writeFileAnnotation(w, level, "", msg)
+}
+
+func writeFileAnnotation(w io.Writer, level, file, msg string) error {
+	props := "title=" + annotationTitle
+	if file != "" {
+		props = "file=" + escapeProperty(file) + "," + props
+	}
+
+	if _, err := fmt.Fprintf(w, "::%s %s::%s\n", level, props, escapeCommand(msg)); err != nil {
 		return fmt.Errorf("write annotation: %w", err)
 	}
 
@@ -119,10 +201,15 @@ func writeFindingTable(b *strings.Builder, r Result) {
 		allowed = yes
 	}
 
-	b.WriteString("| Metric | Target | Base | Head | Allowed |\n| --- | --- | ---: | ---: | --- |\n")
+	b.WriteString("| Metric | Target | Detail | Base | Head | Allowed |\n| --- | --- | --- | ---: | ---: | --- |\n")
 
 	for _, f := range r.Findings {
-		fmt.Fprintf(b, "| %s | %s | %s | %s | %s |\n",
-			f.Metric, escapeCell(f.Target), formatNumber(f.Base), formatNumber(f.Head), allowed)
+		base, head := formatNumber(f.Base), formatNumber(f.Head)
+		if detailOnly(f) {
+			base, head = "", ""
+		}
+
+		fmt.Fprintf(b, "| %s | %s | %s | %s | %s | %s |\n",
+			f.Metric, escapeCell(f.Target), codeCell(displayDetail(f)), base, head, allowed)
 	}
 }

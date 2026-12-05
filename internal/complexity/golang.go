@@ -6,7 +6,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"go/types"
 	"io/fs"
 	"slices"
 
@@ -80,32 +79,11 @@ func measureFile(fsys fs.FS, file string) ([]Function, error) {
 		funcs = append(funcs, Function{
 			File:   file,
 			Line:   fset.Position(fn.Pos()).Line,
-			Name:   funcName(fn),
+			Name:   source.GoFuncName(fn),
 			Cyclo:  gocyclo.Complexity(fn),
 			Cognit: gocognit.Complexity(fn),
 		})
 	}
 
 	return funcs, nil
-}
-
-func funcName(fn *ast.FuncDecl) string {
-	if fn.Recv == nil || len(fn.Recv.List) == 0 {
-		return fn.Name.Name
-	}
-
-	return "(" + recvName(fn.Recv.List[0].Type) + ")." + fn.Name.Name
-}
-
-func recvName(expr ast.Expr) string {
-	switch t := expr.(type) {
-	case *ast.StarExpr:
-		return "*" + recvName(t.X)
-	case *ast.IndexExpr:
-		return recvName(t.X)
-	case *ast.IndexListExpr:
-		return recvName(t.X)
-	default:
-		return types.ExprString(expr)
-	}
 }
