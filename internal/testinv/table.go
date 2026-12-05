@@ -3,6 +3,7 @@ package testinv
 import (
 	"go/ast"
 	"go/token"
+	"go/types"
 	"slices"
 	"strings"
 )
@@ -14,7 +15,7 @@ const (
 )
 
 type binding struct {
-	name  string
+	obj   types.Object
 	pos   token.Pos
 	value ast.Expr
 }
@@ -44,7 +45,7 @@ func identExprs(ids []*ast.Ident) []ast.Expr {
 	return out
 }
 
-func bindingsOf(names []ast.Expr, values []ast.Expr, pos token.Pos) []binding {
+func bindingsOf(info resolver, names []ast.Expr, values []ast.Expr, pos token.Pos) []binding {
 	out := []binding{}
 
 	for i, name := range names {
@@ -58,13 +59,13 @@ func bindingsOf(names []ast.Expr, values []ast.Expr, pos token.Pos) []binding {
 			value = values[i]
 		}
 
-		out = append(out, binding{name: id.Name, pos: pos, value: value})
+		out = append(out, binding{obj: objectOf(info, id), pos: pos, value: value})
 	}
 
 	return out
 }
 
-func packageBindings(f *ast.File) []binding {
+func packageBindings(f *ast.File, info resolver) []binding {
 	out := []binding{}
 
 	for _, decl := range f.Decls {
@@ -75,7 +76,7 @@ func packageBindings(f *ast.File) []binding {
 
 		for _, spec := range gen.Specs {
 			if vs, ok := spec.(*ast.ValueSpec); ok {
-				out = append(out, bindingsOf(identExprs(vs.Names), vs.Values, token.NoPos)...)
+				out = append(out, bindingsOf(info, identExprs(vs.Names), vs.Values, token.NoPos)...)
 			}
 		}
 	}
@@ -83,15 +84,15 @@ func packageBindings(f *ast.File) []binding {
 	return out
 }
 
-func localBindings(fn *ast.FuncDecl) []binding {
+func localBindings(fn *ast.FuncDecl, info resolver) []binding {
 	out := []binding{}
 
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.AssignStmt:
-			out = append(out, bindingsOf(node.Lhs, node.Rhs, node.End())...)
+			out = append(out, bindingsOf(info, node.Lhs, node.Rhs, node.End())...)
 		case *ast.ValueSpec:
-			out = append(out, bindingsOf(identExprs(node.Names), node.Values, node.End())...)
+			out = append(out, bindingsOf(info, identExprs(node.Names), node.Values, node.End())...)
 		}
 
 		return true
@@ -124,8 +125,9 @@ func structTypes(f *ast.File) map[string]*ast.StructType {
 	return out
 }
 
-// resolve returns the value of the last binding of expr before at; non-identifiers resolve to themselves.
-func resolve(expr ast.Expr, bindings []binding, at token.Pos) ast.Expr {
+// resolve returns the value of the last binding before at that declares the same object as expr;
+// non-identifiers resolve to themselves.
+func resolve(info resolver, expr ast.Expr, bindings []binding, at token.Pos) ast.Expr {
 	id, ok := expr.(*ast.Ident)
 	if !ok {
 		return expr
@@ -134,9 +136,10 @@ func resolve(expr ast.Expr, bindings []binding, at token.Pos) ast.Expr {
 	var value ast.Expr
 
 	best := token.Pos(-1)
+	obj := objectOf(info, id)
 
 	for _, b := range bindings {
-		if b.name == id.Name && b.pos < at && b.pos >= best {
+		if obj != nil && b.obj == obj && b.pos < at && b.pos >= best {
 			value = b.value
 			best = b.pos
 		}
@@ -204,13 +207,16 @@ func (sc fileScope) litRows(lit *ast.CompositeLit) []tableRow {
 	return rows
 }
 
-func (sc fileScope) appendRows(call *ast.CallExpr, bindings []binding) []tableRow {
+func (sc fileScope) appendRows(call *ast.CallExpr, bindings []binding, active map[*ast.CallExpr]bool) []tableRow {
 	id, ok := call.Fun.(*ast.Ident)
-	if !ok || id.Name != appendName || len(call.Args) == 0 {
+	if !ok || id.Name != appendName || len(call.Args) == 0 || active[call] {
 		return nil
 	}
 
-	rows := sc.rowsOf(resolve(call.Args[0], bindings, call.Pos()), bindings)
+	active[call] = true
+	defer delete(active, call)
+
+	rows := sc.rowsIn(resolve(sc.info, call.Args[0], bindings, call.Pos()), bindings, active)
 	spread := call.Ellipsis.IsValid()
 
 	for _, arg := range call.Args[1:] {
@@ -230,24 +236,28 @@ func (sc fileScope) appendRows(call *ast.CallExpr, bindings []binding) []tableRo
 }
 
 func (sc fileScope) rowsOf(expr ast.Expr, bindings []binding) []tableRow {
+	return sc.rowsIn(expr, bindings, map[*ast.CallExpr]bool{})
+}
+
+func (sc fileScope) rowsIn(expr ast.Expr, bindings []binding, active map[*ast.CallExpr]bool) []tableRow {
 	switch x := expr.(type) {
 	case *ast.CompositeLit:
 		if isTableLit(x) {
 			return sc.litRows(x)
 		}
 	case *ast.CallExpr:
-		return sc.appendRows(x, bindings)
+		return sc.appendRows(x, bindings, active)
 	}
 
 	return nil
 }
 
-func rangedValues(fn *ast.FuncDecl, bindings []binding) []ast.Expr {
+func (sc fileScope) rangedValues(fn *ast.FuncDecl, bindings []binding) []ast.Expr {
 	values := []ast.Expr{}
 
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		if rng, ok := n.(*ast.RangeStmt); ok {
-			if value := resolve(rng.X, bindings, rng.Pos()); value != nil {
+			if value := resolve(sc.info, rng.X, bindings, rng.Pos()); value != nil {
 				values = append(values, value)
 			}
 		}
@@ -276,18 +286,20 @@ func returnedValues(fn *ast.FuncDecl) []ast.Expr {
 }
 
 func (sc fileScope) tableRows(fn *ast.FuncDecl) []tableRow {
-	bindings := slices.Concat(sc.bindings, localBindings(fn))
-	values := slices.Concat(rangedValues(fn, bindings), returnedValues(fn))
+	bindings := slices.Concat(sc.bindings, localBindings(fn, sc.info))
+	values := slices.Concat(sc.rangedValues(fn, bindings), returnedValues(fn))
 	seen := map[ast.Expr]bool{}
 	rows := []tableRow{}
 
 	for _, value := range values {
-		if seen[value] {
-			continue
-		}
+		for _, row := range sc.rowsOf(value, bindings) {
+			if seen[row.expr] {
+				continue
+			}
 
-		seen[value] = true
-		rows = append(rows, sc.rowsOf(value, bindings)...)
+			seen[row.expr] = true
+			rows = append(rows, row)
+		}
 	}
 
 	return rows

@@ -326,3 +326,55 @@ func Test_Go_shouldRecordTableWantField_whenFieldStartsWithWantOrExpect(t *testi
 	// then
 	assert.Equal(t, []string{"wantStatus=200", `ExpectBody="x"`}, got.Expected)
 }
+
+func Test_Go_shouldCountBothTables_whenClosureDeclaresSameNamedTable(t *testing.T) {
+	t.Parallel()
+
+	// given
+	file := "svc/table_obj_scope_test.go"
+
+	// when
+	got := single(t, file)
+
+	// then
+	assert.Equal(t, 3, got.Cases)
+}
+
+func Test_Go_shouldCountRowsOnce_whenAppendChainReusesLiteral(t *testing.T) {
+	t.Parallel()
+
+	// given
+	file := "svc/table_append_dedupe_test.go"
+
+	// when
+	got := single(t, file)
+
+	// then
+	assert.Equal(t, 3, got.Cases)
+}
+
+func Test_Go_shouldListExpectedOnce_whenAppendChainReusesLiteral(t *testing.T) {
+	t.Parallel()
+
+	// given
+	file := "svc/table_append_dedupe_test.go"
+
+	// when
+	got := single(t, file)
+
+	// then
+	assert.Equal(t, []string{"want=1", "want=2", "want=3"}, got.Expected)
+}
+
+func Test_Go_shouldCountAppendedRow_whenPackageTableAppendsToItself(t *testing.T) {
+	t.Parallel()
+
+	// given
+	file := "svc/table_self_ref_test.go"
+
+	// when
+	got := single(t, file)
+
+	// then
+	assert.Equal(t, 1, got.Cases)
+}

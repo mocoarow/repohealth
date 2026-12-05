@@ -89,6 +89,11 @@ func inventoryFile(fsys fs.FS, file string) ([]Func, error) {
 			continue
 		}
 
+		fp, err := fingerprint(fset, fn)
+		if err != nil {
+			return nil, fmt.Errorf("fingerprint %s: %w", file, err)
+		}
+
 		got := sc.collect(fn)
 		rows := sc.tableRows(fn)
 		funcs = append(funcs, Func{
@@ -103,7 +108,7 @@ func inventoryFile(fsys fs.FS, file string) ([]Func, error) {
 			Cases:       len(rows),
 			Runs:        got.runs,
 			Expected:    sc.wantFields(rows),
-			Fingerprint: "",
+			Fingerprint: fp,
 		})
 	}
 

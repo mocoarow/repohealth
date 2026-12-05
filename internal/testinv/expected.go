@@ -46,7 +46,17 @@ func isClosing(tok token.Token) bool {
 	return tok == token.RBRACE || tok == token.RPAREN || tok == token.RBRACK
 }
 
+func isTrailing(tok token.Token) bool {
+	return tok == token.COMMA || tok == token.SEMICOLON
+}
+
 func scanTokens(seg []byte) []exprToken {
+	return scanTokensMode(seg, false)
+}
+
+// scanTokensMode drops the comma before a closing bracket; with statements it also keeps
+// semicolons, written or inserted, except the one before a closing bracket.
+func scanTokensMode(seg []byte, statements bool) []exprToken {
 	var s scanner.Scanner
 
 	s.Init(token.NewFileSet().AddFile("", -1, len(seg)), seg, nil, 0)
@@ -59,15 +69,15 @@ func scanTokens(seg []byte) []exprToken {
 			return toks
 		}
 
-		if tok == token.SEMICOLON {
+		if tok == token.SEMICOLON && !statements {
 			continue
 		}
 
-		if lit == "" {
+		if lit == "" || tok == token.SEMICOLON {
 			lit = tok.String()
 		}
 
-		if n := len(toks); n > 0 && toks[n-1].tok == token.COMMA && isClosing(tok) {
+		if n := len(toks); n > 0 && isClosing(tok) && isTrailing(toks[n-1].tok) {
 			toks = toks[:n-1]
 		}
 

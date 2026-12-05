@@ -11,6 +11,7 @@ import (
 const (
 	testifyAssertPath  = "github.com/stretchr/testify/assert"
 	testifyRequirePath = "github.com/stretchr/testify/require"
+	testifyMockPath    = "github.com/stretchr/testify/mock"
 	testingPath        = "testing"
 
 	kindTFail = "t.Fail"
@@ -49,7 +50,7 @@ func isTestingTypeName(name string) bool {
 	return name == "T" || name == "TB"
 }
 
-// Check is one assertion in a test function.
+// Check is one assertion, or a mock setup that sets an assertion's strength.
 type Check struct {
 	Kind     string `json:"kind"`
 	Expected string `json:"expected"`
@@ -58,28 +59,34 @@ type Check struct {
 type fileScope struct {
 	testify  map[string]bool
 	testing  string
+	mock     string
 	fset     *token.FileSet
 	src      []byte
+	info     resolver
 	bindings []binding
 	structs  map[string]*ast.StructType
 }
 
 func newFileScope(f *ast.File, fset *token.FileSet, src []byte) fileScope {
-	testify, testing := scanImports(f)
+	testify, testing, mock := scanImports(f)
+	info := resolveNames(fset, f)
 
 	return fileScope{
 		testify:  testify,
 		testing:  testing,
+		mock:     mock,
 		fset:     fset,
 		src:      src,
-		bindings: packageBindings(f),
+		info:     info,
+		bindings: packageBindings(f, info),
 		structs:  structTypes(f),
 	}
 }
 
-func scanImports(f *ast.File) (map[string]bool, string) {
+func scanImports(f *ast.File) (map[string]bool, string, string) {
 	testify := map[string]bool{}
 	testing := ""
+	mock := ""
 
 	for _, spec := range f.Imports {
 		p, err := strconv.Unquote(spec.Path.Value)
@@ -97,10 +104,12 @@ func scanImports(f *ast.File) (map[string]bool, string) {
 			testify[name] = true
 		case testingPath:
 			testing = name
+		case testifyMockPath:
+			mock = name
 		}
 	}
 
-	return testify, testing
+	return testify, testing, mock
 }
 
 func (sc fileScope) testingTypeName(expr ast.Expr) string {
@@ -167,17 +176,16 @@ func (sc fileScope) collect(fn *ast.FuncDecl) found {
 	receivers := sc.testingReceivers(fn)
 
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
+		switch node := n.(type) {
+		case *ast.CompositeLit:
+			out.checks = append(out.checks, bareMockChecks(node)...)
+		case *ast.CallExpr:
+			out.checks = append(out.checks, sc.mockCallChecks(node, receivers)...)
 
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
+			if sel, ok := node.Fun.(*ast.SelectorExpr); ok {
+				out = sc.classify(out, node, sel, receivers)
+			}
 		}
-
-		out = sc.classify(out, call, sel, receivers)
 
 		return true
 	})

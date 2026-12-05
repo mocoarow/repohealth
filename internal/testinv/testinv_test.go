@@ -225,19 +225,26 @@ func Test_Go_shouldCountMockVerification_whenVerifyMethodIsCalled(t *testing.T) 
 			file := "svc/mockverify_test.go"
 
 			// when
-			got, err := inventory(t, file)
+			got := kindsByName(t, file)
 
 			// then
-			require.NoError(t, err)
-
-			byName := map[string][]string{}
-			for _, f := range got {
-				byName[f.Name] = kinds(f)
-			}
-
-			assert.Equal(t, []string{tt.want}, byName[tt.fn])
+			assert.Equal(t, []string{tt.want}, got[tt.fn])
 		})
 	}
+}
+
+func kindsByName(t *testing.T, file string) map[string][]string {
+	t.Helper()
+
+	got, err := inventory(t, file)
+	require.NoError(t, err)
+
+	out := map[string][]string{}
+	for _, f := range got {
+		out[f.Name] = kinds(f)
+	}
+
+	return out
 }
 
 func Test_Go_shouldCountSkips_whenSkipSkipfAndSkipNowAreCalled(t *testing.T) {
