@@ -16,6 +16,7 @@ import (
 	"github.com/mocoarow/repohealth/internal/gitlog"
 	"github.com/mocoarow/repohealth/internal/size"
 	"github.com/mocoarow/repohealth/internal/source"
+	"github.com/mocoarow/repohealth/internal/testinv"
 )
 
 // Measurement is what the ratchet compares between two revisions.
@@ -28,6 +29,8 @@ type Measurement struct {
 	ExcludedLines int `json:"excludedLines"`
 	// CoverageSkipped counts the lcov source records outside Root.
 	CoverageSkipped int `json:"coverageSkipped"`
+	// TestFuncs inventories the functions of the Go test files.
+	TestFuncs []testinv.Func `json:"testFuncs"`
 }
 
 // Package is a directory holding non-test Go files.
@@ -92,6 +95,11 @@ func Measure(ctx context.Context, in MeasureInput) (Measurement, error) {
 		return Measurement{}, err
 	}
 
+	testFuncs, err := testinv.Go(fsys, cfg, paths)
+	if err != nil {
+		return Measurement{}, fmt.Errorf("inventory go tests: %w", err)
+	}
+
 	files := productionFiles(sizes)
 
 	return Measurement{
@@ -101,6 +109,7 @@ func Measure(ctx context.Context, in MeasureInput) (Measurement, error) {
 		Files:           files,
 		ExcludedLines:   excludedLines(cfg, excluded),
 		CoverageSkipped: coverageSkipped,
+		TestFuncs:       testFuncs,
 	}, nil
 }
 

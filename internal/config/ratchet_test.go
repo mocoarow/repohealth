@@ -51,6 +51,20 @@ func Test_LoadRules_shouldReturnRatchet_whenSectionExists(t *testing.T) {
 	assert.Equal(t, wantRatchet(), rules.Ratchet)
 }
 
+func Test_LoadRules_shouldReadTestWeakening_whenRatchetSetsIt(t *testing.T) {
+	t.Parallel()
+
+	// given
+	path := writeRepo(t, twoAreas+ratchetYAML+"  testWeakening: true\n", "auth", "web")
+
+	// when
+	rules, err := config.LoadRules(path)
+
+	// then
+	require.NoError(t, err)
+	assert.True(t, rules.Ratchet.TestWeakening)
+}
+
 func Test_LoadRules_shouldReturnExclude_whenExcludeExists(t *testing.T) {
 	t.Parallel()
 

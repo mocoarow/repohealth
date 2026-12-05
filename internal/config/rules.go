@@ -19,6 +19,8 @@ type Ratchet struct {
 	// CoverageExempt are globs over package directories that the coverage floor does not apply to.
 	CoverageExempt []string `validate:"dive,required" yaml:"coverageExempt"`
 	Approvers      []string `validate:"min=1,dive,required" yaml:"approvers"`
+	// TestWeakening turns on the check for weakened tests.
+	TestWeakening bool `yaml:"testWeakening"`
 }
 
 // Exempt reports whether the package directory dir matches a coverageExempt pattern.
