@@ -35,3 +35,6 @@ go.work.sum
 # .vscode/
 
 CLAUDE.md
+
+# commitlint
+node_modules/
