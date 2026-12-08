@@ -7,7 +7,7 @@ require (
 	github.com/fzipp/gocyclo v0.6.0
 	github.com/go-playground/validator/v10 v10.30.6
 	github.com/stretchr/testify v1.12.1
-	github.com/uudashr/gocognit v1.2.1
+	github.com/uudashr/gocognit v1.3.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/mod v0.41.0
 )
