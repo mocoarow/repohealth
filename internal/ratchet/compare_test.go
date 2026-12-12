@@ -85,67 +85,6 @@ func Test_Compare_shouldSkip_whenBaseHasNoRatchet(t *testing.T) {
 	assert.Equal(t, ratchet.Result{Skipped: true}, got)
 }
 
-func Test_Compare_shouldReportConfig_whenHeadExcludeDiffers(t *testing.T) {
-	t.Parallel()
-
-	// given
-	in := compareInput(measurement(false), measurement(false))
-	in.HeadRules.Exclude = []string{"**/*.pb.go", "gen/**"}
-
-	// when
-	got := ratchet.Compare(in)
-
-	// then
-	assert.Equal(t, []ratchet.Finding{{Metric: ratchet.MetricConfig}}, got.Findings)
-}
-
-func Test_Compare_shouldReportConfig_whenHeadRemovesRatchet(t *testing.T) {
-	t.Parallel()
-
-	// given
-	in := compareInput(measurement(false), measurement(false))
-	in.HeadRules.Ratchet = nil
-
-	// when
-	got := ratchet.Compare(in)
-
-	// then
-	assert.Equal(t, []ratchet.Finding{{Metric: ratchet.MetricConfig}}, got.Findings)
-}
-
-func Test_Compare_shouldReportConfig_whenHeadThresholdDiffers(t *testing.T) {
-	t.Parallel()
-
-	// given
-	in := compareInput(measurement(false), measurement(false))
-	loosened := *in.HeadRules.Ratchet
-	loosened.CognitThreshold = testCognitThreshold + 1
-	in.HeadRules.Ratchet = &loosened
-
-	// when
-	got := ratchet.Compare(in)
-
-	// then
-	assert.Equal(t, []ratchet.Finding{{Metric: ratchet.MetricConfig}}, got.Findings)
-}
-
-func Test_Compare_shouldNotReportConfig_whenHeadRulesEqualByContent(t *testing.T) {
-	t.Parallel()
-
-	// given
-	in := compareInput(measurement(false), measurement(false))
-	copied := *in.HeadRules.Ratchet
-	copied.Approvers = []string{"alice"}
-	in.HeadRules.Ratchet = &copied
-	in.HeadRules.Exclude = []string{"**/*.pb.go"}
-
-	// when
-	got := ratchet.Compare(in)
-
-	// then
-	assert.Empty(t, got.Findings)
-}
-
 func Test_Compare_shouldReturnEmptySlice_whenNoFinding(t *testing.T) {
 	t.Parallel()
 
@@ -686,7 +625,7 @@ func Test_Compare_shouldSortFindings_whenSeveralMetricsFire(t *testing.T) {
 	base := ratchet.Measurement{HasCoverage: false, ExcludedLines: 1, Packages: []ratchet.Package{cognitPkg("a", 15)}}
 	head := ratchet.Measurement{HasCoverage: false, ExcludedLines: 2, Packages: []ratchet.Package{cognitPkg("a", 16)}}
 	in := compareInput(base, head, modified("a/x.go"))
-	in.HeadRules.Exclude = nil
+	in.HeadRules.Exclude = []string{"**/*.pb.go", "gen/**"}
 
 	// when
 	got := ratchet.Compare(in)
@@ -703,65 +642,6 @@ func metrics(findings []ratchet.Finding) []ratchet.Metric {
 	}
 
 	return result
-}
-
-func Test_Compare_shouldAllow_whenApprovalIsValidAndFindingExists(t *testing.T) {
-	t.Parallel()
-
-	// given
-	in := compareInput(ratchet.Measurement{ExcludedLines: 1}, ratchet.Measurement{ExcludedLines: 2})
-	in.Approval = ratchet.Approval{Actor: "alice", Attempt: 2, Labels: []string{ratchet.AllowLabel}}
-
-	// when
-	got := ratchet.Compare(in)
-
-	// then
-	assert.True(t, got.Allowed)
-}
-
-func Test_Compare_shouldNotAllow_whenNoFinding(t *testing.T) {
-	t.Parallel()
-
-	// given
-	in := compareInput(measurement(false), measurement(false))
-	in.Approval = ratchet.Approval{Actor: "alice", Attempt: 2, Labels: []string{ratchet.AllowLabel}}
-
-	// when
-	got := ratchet.Compare(in)
-
-	// then
-	assert.False(t, got.Allowed)
-}
-
-func Test_Compare_shouldNotAllow_whenApprovalIsInvalid(t *testing.T) {
-	t.Parallel()
-
-	// given
-	in := compareInput(ratchet.Measurement{ExcludedLines: 1}, ratchet.Measurement{ExcludedLines: 2})
-	in.Approval = ratchet.Approval{Actor: "alice", Attempt: 1, Labels: []string{ratchet.AllowLabel}}
-
-	// when
-	got := ratchet.Compare(in)
-
-	// then
-	assert.False(t, got.Allowed)
-}
-
-func Test_Compare_shouldUseBaseApprovers_whenHeadRulesAddApprover(t *testing.T) {
-	t.Parallel()
-
-	// given
-	in := compareInput(ratchet.Measurement{ExcludedLines: 1}, ratchet.Measurement{ExcludedLines: 2})
-	widened := *in.HeadRules.Ratchet
-	widened.Approvers = []string{"alice", "mallory"}
-	in.HeadRules.Ratchet = &widened
-	in.Approval = ratchet.Approval{Actor: "mallory", Attempt: 2, Labels: []string{ratchet.AllowLabel}}
-
-	// when
-	got := ratchet.Compare(in)
-
-	// then
-	assert.False(t, got.Allowed)
 }
 
 func Test_Compare_shouldReportCoverageBaseline_whenBaseCoverageMeasuresNothing(t *testing.T) {

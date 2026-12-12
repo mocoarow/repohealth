@@ -9,6 +9,13 @@ import (
 	"github.com/go-playground/validator/v10"
 )
 
+const (
+	// ExcludeKey is the path of the exclude setting in repohealth.yml.
+	ExcludeKey = "exclude"
+	// CoverageExemptKey is the path of the coverageExempt setting in repohealth.yml.
+	CoverageExemptKey = "ratchet.coverageExempt"
+)
+
 // Ratchet holds the limits a change must not make worse.
 type Ratchet struct {
 	CognitThreshold int `validate:"gte=1" yaml:"cognitThreshold"`
@@ -18,7 +25,8 @@ type Ratchet struct {
 	CoverageFloor float64 `validate:"gte=0,lte=100" yaml:"coverageFloor"`
 	// CoverageExempt are globs over package directories that the coverage floor does not apply to.
 	CoverageExempt []string `validate:"dive,required" yaml:"coverageExempt"`
-	Approvers      []string `validate:"min=1,dive,required" yaml:"approvers"`
+	// Approvers is read only so that older files still load; it has no effect.
+	Approvers []string `yaml:"approvers"`
 	// TestWeakening turns on the check for weakened tests.
 	TestWeakening bool `yaml:"testWeakening"`
 }
@@ -63,7 +71,7 @@ func validateRules(rules Rules) error {
 		return fmt.Errorf("%w: %w: %w", ErrInvalidConfig, ErrInvalidField, err)
 	}
 
-	errs := validatePatterns("exclude", rules.Exclude)
+	errs := validatePatterns(ExcludeKey, rules.Exclude)
 	errs = append(errs, validateRatchet(rules.Ratchet)...)
 
 	if len(errs) > 0 {
@@ -78,5 +86,5 @@ func validateRatchet(r *Ratchet) []error {
 		return nil
 	}
 
-	return validatePatterns("ratchet.coverageExempt", r.CoverageExempt)
+	return validatePatterns(CoverageExemptKey, r.CoverageExempt)
 }

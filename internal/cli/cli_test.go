@@ -135,6 +135,23 @@ func Test_Run_shouldPrintOK_whenConfigIsValid(t *testing.T) {
 	assert.Equal(t, path+": ok\n", out.String())
 }
 
+func Test_Run_shouldWarnIgnoredApprovers_whenValidatedConfigSetsApprovers(t *testing.T) {
+	t.Parallel()
+
+	// given
+	path := writeValidConfig(t)
+	require.NoError(t, os.WriteFile(path, []byte(approversYAML), 0o600))
+
+	var errOut bytes.Buffer
+
+	// when
+	err := cli.Run(t.Context(), []string{"validate", "-config", path}, &bytes.Buffer{}, &errOut)
+
+	// then
+	require.NoError(t, err)
+	assert.Equal(t, "warning: "+path+": ratchet.approvers is ignored\n", errOut.String())
+}
+
 func Test_Run_shouldReturnErrInvalidConfig_whenConfigIsInvalid(t *testing.T) {
 	t.Parallel()
 

@@ -11,12 +11,9 @@ const (
 	skippedText      = "Not judged: the base rules have no ratchet section."
 	noFindingsText   = "No findings."
 	annotationError  = "error"
-	annotationWarn   = "warning"
 	annotationNotice = "notice"
 	annotationTitle  = "ratchet"
 	displayDecimals  = 2
-	yes              = "yes"
-	no               = "no"
 	// maxExpectedDetail is how many characters of an expected-changed expression the reports show.
 	maxExpectedDetail = 80
 	ellipsis          = "…"
@@ -95,19 +92,14 @@ func formatNumber(v float64) string {
 	return strings.TrimSuffix(strings.TrimRight(strconv.FormatFloat(v, 'f', displayDecimals, 64), "0"), ".")
 }
 
-// WriteAnnotations writes one GitHub workflow command per finding: errors, or warnings when the result is allowed.
+// WriteAnnotations writes one GitHub error workflow command per finding.
 func WriteAnnotations(w io.Writer, r Result) error {
 	if r.Skipped {
 		return writeAnnotation(w, annotationNotice, skippedText)
 	}
 
-	level := annotationError
-	if r.Allowed {
-		level = annotationWarn
-	}
-
 	for _, f := range r.Findings {
-		if err := writeFileAnnotation(w, level, f.File, annotationMessage(f)); err != nil {
+		if err := writeFileAnnotation(w, annotationError, f.File, annotationMessage(f)); err != nil {
 			return err
 		}
 	}
@@ -196,12 +188,7 @@ func WriteSummary(w io.Writer, prHead, baseRev string, r Result) error {
 }
 
 func writeFindingTable(b *strings.Builder, r Result) {
-	allowed := no
-	if r.Allowed {
-		allowed = yes
-	}
-
-	b.WriteString("| Metric | Target | Detail | Base | Head | Allowed |\n| --- | --- | --- | ---: | ---: | --- |\n")
+	b.WriteString("| Metric | Target | Detail | Base | Head |\n| --- | --- | --- | ---: | ---: |\n")
 
 	for _, f := range r.Findings {
 		base, head := formatNumber(f.Base), formatNumber(f.Head)
@@ -209,7 +196,7 @@ func writeFindingTable(b *strings.Builder, r Result) {
 			base, head = "", ""
 		}
 
-		fmt.Fprintf(b, "| %s | %s | %s | %s | %s | %s |\n",
-			f.Metric, escapeCell(f.Target), codeCell(displayDetail(f)), base, head, allowed)
+		fmt.Fprintf(b, "| %s | %s | %s | %s | %s |\n",
+			f.Metric, escapeCell(f.Target), codeCell(displayDetail(f)), base, head)
 	}
 }

@@ -197,7 +197,7 @@ func validate(root *os.Root, cfg Config) ([]Area, error) {
 
 	errs = append(errs, validateNames(cfg)...)
 	errs = append(errs, validateGroups(cfg.Groups, cfg.Areas)...)
-	errs = append(errs, validatePatterns("exclude", cfg.Exclude)...)
+	errs = append(errs, validatePatterns(ExcludeKey, cfg.Exclude)...)
 	errs = append(errs, validatePatterns("stablePackages", cfg.StablePackages)...)
 	errs = append(errs, validateCoverage(cfg.Coverage)...)
 	errs = append(errs, validateRatchet(cfg.Ratchet)...)

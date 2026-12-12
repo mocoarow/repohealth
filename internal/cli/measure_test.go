@@ -155,6 +155,22 @@ func Test_runMeasure_shouldNotWarn_whenCoverageHasNoRecordsOutsideRoot(t *testin
 	assert.Empty(t, stderr.String())
 }
 
+func Test_runMeasure_shouldWarnIgnoredApprovers_whenRulesSetApprovers(t *testing.T) {
+	t.Parallel()
+
+	// given
+	root := newGoRepo(t, map[string]string{"rules.yml": approversYAML})
+	rules := filepath.Join(root, "rules.yml")
+	args := []string{"measure", "-root", root, "-rules", rules, "-out", filepath.Join(t.TempDir(), "o.json")}
+	stderr := &bytes.Buffer{}
+
+	// when
+	require.NoError(t, cli.RunAt(t.Context(), takenAt, "v", args, &bytes.Buffer{}, stderr))
+
+	// then
+	assert.Equal(t, "warning: "+rules+": ratchet.approvers is ignored\n", stderr.String())
+}
+
 func Test_runMeasure_shouldWarn_whenExcludedGoFileDoesNotParse(t *testing.T) {
 	t.Parallel()
 
