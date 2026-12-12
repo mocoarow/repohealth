@@ -31,7 +31,7 @@ func runMeasure(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		return writeFlags(stderr, fs, fmt.Errorf("%w: measure: -out is required", ErrUsage))
 	}
 
-	skipped, err := measureTo(ctx, *root, *rulesPath, *coveragePath, *out)
+	m, err := measureTo(ctx, *root, *rulesPath, *coveragePath, *out)
 	if err != nil {
 		return fmt.Errorf("measure: %w", err)
 	}
@@ -40,18 +40,24 @@ func runMeasure(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		return fmt.Errorf("write result: %w", err)
 	}
 
-	if skipped > 0 {
-		return writeSkippedWarning(stderr, *coveragePath, "the root", skipped)
+	if m.UnparsedFile != "" {
+		if err := writeUnparsedWarning(stderr, m.UnparsedFile); err != nil {
+			return err
+		}
+	}
+
+	if m.CoverageSkipped > 0 {
+		return writeSkippedWarning(stderr, *coveragePath, "the root", m.CoverageSkipped)
 	}
 
 	return nil
 }
 
-// measureTo writes the measurement to out and returns the number of lcov records it skipped.
-func measureTo(ctx context.Context, root, rulesPath, coveragePath, out string) (int, error) {
+// measureTo writes the measurement to out and returns it.
+func measureTo(ctx context.Context, root, rulesPath, coveragePath, out string) (ratchet.Measurement, error) {
 	rules, err := config.LoadRules(rulesPath)
 	if err != nil {
-		return 0, fmt.Errorf("load rules: %w", err)
+		return ratchet.Measurement{}, fmt.Errorf("load rules: %w", err)
 	}
 
 	var lcov []byte
@@ -59,25 +65,25 @@ func measureTo(ctx context.Context, root, rulesPath, coveragePath, out string) (
 	if coveragePath != "" {
 		lcov, err = readFile(coveragePath)
 		if err != nil {
-			return 0, fmt.Errorf("read coverage: %w", err)
+			return ratchet.Measurement{}, fmt.Errorf("read coverage: %w", err)
 		}
 	}
 
 	m, err := ratchet.Measure(ctx, ratchet.MeasureInput{Root: root, Rules: rules, Coverage: lcov})
 	if err != nil {
-		return 0, fmt.Errorf("%s: %w", root, err)
+		return ratchet.Measurement{}, fmt.Errorf("%s: %w", root, err)
 	}
 
 	data, err := json.Marshal(m)
 	if err != nil {
-		return 0, fmt.Errorf("encode: %w", err)
+		return ratchet.Measurement{}, fmt.Errorf("encode: %w", err)
 	}
 
 	if err := writeFile(out, append(data, '\n')); err != nil {
-		return 0, fmt.Errorf("write %s: %w", out, err)
+		return ratchet.Measurement{}, fmt.Errorf("write %s: %w", out, err)
 	}
 
-	return m.CoverageSkipped, nil
+	return m, nil
 }
 
 func readFile(name string) ([]byte, error) {

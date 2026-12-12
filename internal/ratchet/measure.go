@@ -3,6 +3,7 @@ package ratchet
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -30,7 +31,10 @@ type Measurement struct {
 	// CoverageSkipped counts the lcov source records outside Root.
 	CoverageSkipped int `json:"coverageSkipped"`
 	// TestFuncs inventories the functions of the Go test files.
-	TestFuncs []testinv.Func `json:"testFuncs"`
+	TestFuncs    []testinv.Func `json:"testFuncs"`
+	HasDecls     bool           `json:"hasDecls"`
+	Decls        []testinv.Decl `json:"decls"`
+	UnparsedFile string         `json:"unparsedFile"`
 }
 
 // Package is a directory holding non-test Go files.
@@ -100,6 +104,11 @@ func Measure(ctx context.Context, in MeasureInput) (Measurement, error) {
 		return Measurement{}, fmt.Errorf("inventory go tests: %w", err)
 	}
 
+	decls, unparsed, err := measureDecls(fsys, paths)
+	if err != nil {
+		return Measurement{}, err
+	}
+
 	files := productionFiles(sizes)
 
 	return Measurement{
@@ -110,7 +119,27 @@ func Measure(ctx context.Context, in MeasureInput) (Measurement, error) {
 		ExcludedLines:   excludedLines(cfg, excluded),
 		CoverageSkipped: coverageSkipped,
 		TestFuncs:       testFuncs,
+		HasDecls:        unparsed == "",
+		Decls:           decls,
+		UnparsedFile:    unparsed,
 	}, nil
+}
+
+// measureDecls leaves the declarations out when a file does not parse: listing the rest would make
+// the declarations of that file look deleted.
+func measureDecls(fsys fs.FS, paths []string) ([]testinv.Decl, string, error) {
+	decls, err := testinv.Decls(fsys, paths)
+
+	var unparsable *testinv.UnparsableError
+
+	switch {
+	case errors.As(err, &unparsable):
+		return nil, unparsable.File, nil
+	case err != nil:
+		return nil, "", fmt.Errorf("list go declarations: %w", err)
+	default:
+		return decls, "", nil
+	}
 }
 
 // measureSizes returns the sizes with the exclude patterns applied and without them.

@@ -34,7 +34,8 @@ func weakeningFindings(in CompareInput, rules config.Ratchet) []Finding {
 		return nil
 	}
 
-	pairs, removed := pairFuncs(in.Base.TestFuncs, in.Head.TestFuncs)
+	pairs, removed, added := pairFuncs(in.Base.TestFuncs, in.Head.TestFuncs)
+	renamed, removed := judgeByTarget(in.Base, in.Head, removed, added)
 	expected := changesProduction(in.Changes)
 	table := strengths()
 	findings := []Finding{}
@@ -43,7 +44,7 @@ func weakeningFindings(in CompareInput, rules config.Ratchet) []Finding {
 		findings = append(findings, testFinding(MetricTestRemoved, f, removedTest, 0, ""))
 	}
 
-	for _, p := range pairs {
+	for _, p := range slices.Concat(pairs, renamed) {
 		findings = slices.Concat(findings, caseFindings(p), disabledFindings(p), checkFindings(p, table))
 
 		if expected {
@@ -68,21 +69,25 @@ func fileKey(f testinv.Func) string {
 }
 
 // pairFuncs pairs the functions by key and file, then by key, then the rest by fingerprint;
-// it returns the base tests left unpaired.
-func pairFuncs(base, head []testinv.Func) ([]funcPair, []testinv.Func) {
+// it returns the base tests and the head tests left unpaired.
+func pairFuncs(base, head []testinv.Func) ([]funcPair, []testinv.Func, []testinv.Func) {
 	byFile, baseRest, headRest := pairBy(base, head, fileKey)
 	byKey, baseRest, headRest := pairBy(baseRest, headRest, testinv.Func.Key)
-	byPrint, baseLeft, _ := pairBy(baseRest, headRest, fingerprintKey)
+	byPrint, baseLeft, headLeft := pairBy(baseRest, headRest, fingerprintKey)
 
-	removed := []testinv.Func{}
+	return slices.Concat(byFile, byKey, byPrint), onlyTests(baseLeft), onlyTests(headLeft)
+}
 
-	for _, f := range baseLeft {
+func onlyTests(funcs []testinv.Func) []testinv.Func {
+	tests := []testinv.Func{}
+
+	for _, f := range funcs {
 		if f.Test {
-			removed = append(removed, f)
+			tests = append(tests, f)
 		}
 	}
 
-	return slices.Concat(byFile, byKey, byPrint), removed
+	return tests
 }
 
 // pairBy pairs the functions whose key appears exactly once on each side.
