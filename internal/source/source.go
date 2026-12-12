@@ -131,10 +131,31 @@ func GoFuncName(fn *ast.FuncDecl) string {
 		return fn.Name.Name
 	}
 
-	return "(" + recvName(fn.Recv.List[0].Type) + ")." + fn.Name.Name
+	return GoMethodName(recvName(fn.Recv.List[0].Type), fn.Name.Name)
+}
+
+// GoDeclName returns the name of fn like GoFuncName, but names a pointer receiver as its base type.
+func GoDeclName(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return fn.Name.Name
+	}
+
+	recv := ast.Unparen(fn.Recv.List[0].Type)
+	if star, ok := recv.(*ast.StarExpr); ok {
+		recv = star.X
+	}
+
+	return GoMethodName(recvName(recv), fn.Name.Name)
+}
+
+// GoMethodName names the method of the receiver type recv as GoFuncName does.
+func GoMethodName(recv, method string) string {
+	return "(" + recv + ")." + method
 }
 
 func recvName(expr ast.Expr) string {
+	expr = ast.Unparen(expr)
+
 	switch t := expr.(type) {
 	case *ast.StarExpr:
 		return "*" + recvName(t.X)

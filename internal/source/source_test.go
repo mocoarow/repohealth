@@ -228,6 +228,62 @@ func Test_GoFuncName_shouldReturnPlainName_whenFuncHasNoReceiver(t *testing.T) {
 	assert.Equal(t, "run", got)
 }
 
+func Test_GoDeclName_shouldNameMethodByReceiverTypeWithoutPointer(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		src  string
+	}{
+		{name: "value receiver", src: "func (m L) run() {}"},
+		{name: "pointer receiver", src: "func (m *L) run() {}"},
+		{name: "generic pointer receiver", src: "func (l *L[E]) run() {}"},
+		{name: "parenthesized pointer receiver", src: "func (m (*L)) run() {}"},
+		{name: "parenthesized value receiver", src: "func (m (L)) run() {}"},
+		{name: "pointer to parenthesized receiver", src: "func (m *(L)) run() {}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			fn := firstFunc(t, tt.src)
+
+			// when
+			got := source.GoDeclName(fn)
+
+			// then
+			assert.Equal(t, "(L).run", got)
+		})
+	}
+}
+
+func Test_GoDeclName_shouldReturnPlainName_whenFuncHasNoReceiver(t *testing.T) {
+	t.Parallel()
+
+	// given
+	fn := firstFunc(t, "func run() {}")
+
+	// when
+	got := source.GoDeclName(fn)
+
+	// then
+	assert.Equal(t, "run", got)
+}
+
+func Test_GoMethodName_shouldMatchGoDeclName(t *testing.T) {
+	t.Parallel()
+
+	// given
+	fn := firstFunc(t, "func (m *L) run() {}")
+
+	// when
+	got := source.GoMethodName("L", "run")
+
+	// then
+	assert.Equal(t, source.GoDeclName(fn), got)
+}
+
 func Test_GoTest_shouldReportTrue_whenFileIsGoTest(t *testing.T) {
 	t.Parallel()
 

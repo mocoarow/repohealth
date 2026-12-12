@@ -50,7 +50,10 @@ func inventoryOf(t *testing.T, dir string) ratchet.Measurement {
 	funcs, err := testinv.Go(fsys, inventoryConfig(), files)
 	require.NoError(t, err)
 
-	return ratchet.Measurement{TestFuncs: funcs}
+	decls, err := testinv.Decls(fsys, files)
+	require.NoError(t, err)
+
+	return ratchet.Measurement{TestFuncs: funcs, HasDecls: true, Decls: decls}
 }
 
 func weakeningInput(t *testing.T, caseName string, changes ...gitlog.Change) ratchet.CompareInput {

@@ -128,6 +128,49 @@ func Test_Measure_shouldSkipExcludedTestFiles_whenRulesExclude(t *testing.T) {
 	assert.Equal(t, []testinv.Func{}, got.TestFuncs)
 }
 
+func Test_Measure_shouldListDeclsOfExcludedFiles_whenRulesExclude(t *testing.T) {
+	t.Parallel()
+
+	// given
+	root := newRepo(t, map[string]string{"a/x.go": twoFuncs, "a/y.pb.go": "package a\n\nfunc Y() {}\n"})
+	rules := config.Rules{Exclude: []string{"**/*.pb.go"}}
+
+	// when
+	got := measure(t, root, rules, nil)
+
+	// then
+	assert.Equal(t, []testinv.Decl{{Dir: "a", Name: "One"}, {Dir: "a", Name: "Two"}, {Dir: "a", Name: "Y"}}, got.Decls)
+}
+
+func Test_Measure_shouldNotListDecls_whenExcludedFileDoesNotParse(t *testing.T) {
+	t.Parallel()
+
+	// given
+	root := newRepo(t, map[string]string{"a/x.go": twoFuncs, "a/tmpl.go": "package a\n\nfunc {\n"})
+	rules := config.Rules{Exclude: []string{"a/tmpl.go"}}
+
+	// when
+	got, err := ratchet.Measure(t.Context(), ratchet.MeasureInput{Root: root, Rules: rules, Coverage: nil})
+
+	// then
+	require.NoError(t, err)
+	assert.False(t, got.HasDecls)
+}
+
+func Test_Measure_shouldNameUnparsedFile_whenExcludedFileDoesNotParse(t *testing.T) {
+	t.Parallel()
+
+	// given
+	root := newRepo(t, map[string]string{"a/x.go": twoFuncs, "a/tmpl.go": "package a\n\nfunc {\n"})
+	rules := config.Rules{Exclude: []string{"a/tmpl.go"}}
+
+	// when
+	got := measure(t, root, rules, nil)
+
+	// then
+	assert.Equal(t, "a/tmpl.go", got.UnparsedFile)
+}
+
 func Test_Measure_shouldListNoTestFuncs_whenWorkTreeHasNoTestFiles(t *testing.T) {
 	t.Parallel()
 
@@ -463,6 +506,8 @@ func Test_Measure_shouldMarshalLowerCamelKeys_whenMeasurementIsEncoded(t *testin
 		{name: "lang", want: `"lang":"go"`},
 		{name: "testFuncs", want: `"testFuncs":[{`},
 		{name: "testFunc name", want: `"name":"Test_One_shouldReturnOne"`},
+		{name: "hasDecls", want: `"hasDecls":true`},
+		{name: "decls", want: `"decls":[{"dir":"a","name":"One"}`},
 	}
 
 	for _, tt := range tests {
