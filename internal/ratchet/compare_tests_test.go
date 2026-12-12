@@ -193,7 +193,7 @@ func Test_Compare_shouldNotReportTestRemoved_whenHelperIsDeleted(t *testing.T) {
 	assert.Empty(t, got.Findings)
 }
 
-func Test_Compare_shouldReportOnlyConfig_whenOnlyHeadEnablesTestWeakening(t *testing.T) {
+func Test_Compare_shouldNotJudgeTests_whenOnlyHeadEnablesTestWeakening(t *testing.T) {
 	t.Parallel()
 
 	// given
@@ -204,7 +204,7 @@ func Test_Compare_shouldReportOnlyConfig_whenOnlyHeadEnablesTestWeakening(t *tes
 	got := ratchet.Compare(in)
 
 	// then
-	assert.Equal(t, []ratchet.Finding{{Metric: ratchet.MetricConfig}}, got.Findings)
+	assert.Empty(t, got.Findings)
 }
 
 func Test_Compare_shouldNotJudgeTests_whenTestWeakeningIsDisabled(t *testing.T) {

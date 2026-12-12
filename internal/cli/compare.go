@@ -8,23 +8,17 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
-	"github.com/mocoarow/repohealth/internal/config"
 	"github.com/mocoarow/repohealth/internal/gitlog"
 	"github.com/mocoarow/repohealth/internal/ratchet"
 )
 
-const defaultAttempt = 1
-
-// ErrWorse reports that the head is worse than the base and nobody approved it.
+// ErrWorse reports that the head is worse than the base.
 var ErrWorse = errors.New("health got worse")
 
 type compareFlags struct {
 	base, head, rules, headRules string
-	repo, actor, labels, prHead  string
-	summary                      string
-	attempt                      int
+	repo, prHead, summary        string
 }
 
 func (c compareFlags) missing() string {
@@ -51,9 +45,6 @@ func runCompare(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	fs.StringVar(&c.rules, "rules", "", "configuration file of the base (required)")
 	fs.StringVar(&c.headRules, "head-rules", "", "configuration file of the head (required)")
 	fs.StringVar(&c.repo, "repo", ".", "git repository holding both revisions")
-	fs.StringVar(&c.actor, "actor", "", "login of the user who ran the check")
-	fs.IntVar(&c.attempt, "attempt", defaultAttempt, "run attempt number of the check")
-	fs.StringVar(&c.labels, "labels", "", "comma-separated labels of the pull request")
 	fs.StringVar(&c.prHead, "pr-head", "", "commit of the pull request head shown in the summary; defaults to the head measurement's revision")
 	fs.StringVar(&c.summary, "summary", "", "Markdown file to append the summary to")
 
@@ -71,20 +62,20 @@ func runCompare(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		}
 	}
 
-	result, err := compareTo(ctx, c, stdout)
+	result, err := compareTo(ctx, c, stdout, stderr)
 	if err != nil {
 		return fmt.Errorf("compare: %w", err)
 	}
 
-	if len(result.Findings) > 0 && !result.Allowed {
+	if len(result.Findings) > 0 {
 		return ErrWorse
 	}
 
 	return nil
 }
 
-func compareTo(ctx context.Context, c compareFlags, stdout io.Writer) (ratchet.Result, error) {
-	in, err := loadCompareInput(ctx, c)
+func compareTo(ctx context.Context, c compareFlags, stdout, stderr io.Writer) (ratchet.Result, error) {
+	in, err := loadCompareInput(ctx, c, stderr)
 	if err != nil {
 		return ratchet.Result{}, err
 	}
@@ -109,7 +100,7 @@ func compareTo(ctx context.Context, c compareFlags, stdout io.Writer) (ratchet.R
 	return result, nil
 }
 
-func loadCompareInput(ctx context.Context, c compareFlags) (ratchet.CompareInput, error) {
+func loadCompareInput(ctx context.Context, c compareFlags, stderr io.Writer) (ratchet.CompareInput, error) {
 	var in ratchet.CompareInput
 
 	var err error
@@ -122,12 +113,12 @@ func loadCompareInput(ctx context.Context, c compareFlags) (ratchet.CompareInput
 		return in, err
 	}
 
-	if in.Rules, err = config.LoadRules(c.rules); err != nil {
-		return in, fmt.Errorf("load rules: %w", err)
+	if in.Rules, err = loadRules(c.rules, stderr); err != nil {
+		return in, err
 	}
 
-	if in.HeadRules, err = config.LoadRules(c.headRules); err != nil {
-		return in, fmt.Errorf("load head rules: %w", err)
+	if in.HeadRules, err = loadRules(c.headRules, stderr); err != nil {
+		return in, err
 	}
 
 	if in.Rules.Ratchet != nil {
@@ -135,8 +126,6 @@ func loadCompareInput(ctx context.Context, c compareFlags) (ratchet.CompareInput
 			return in, fmt.Errorf("diff %s: %w", c.repo, err)
 		}
 	}
-
-	in.Approval = ratchet.Approval{Actor: c.actor, Attempt: c.attempt, Labels: splitLabels(c.labels)}
 
 	return in, nil
 }
@@ -154,18 +143,6 @@ func readMeasurement(name string) (ratchet.Measurement, error) {
 	}
 
 	return m, nil
-}
-
-func splitLabels(s string) []string {
-	labels := []string{}
-
-	for l := range strings.SplitSeq(s, ",") {
-		if l = strings.TrimSpace(l); l != "" {
-			labels = append(labels, l)
-		}
-	}
-
-	return labels
 }
 
 func appendSummary(name, prHead, baseRev string, r ratchet.Result) error {

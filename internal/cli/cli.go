@@ -135,7 +135,7 @@ func runValidate(_ context.Context, args []string, stdout, stderr io.Writer) err
 		return err
 	}
 
-	if _, err := config.Load(*path); err != nil {
+	if _, err := loadConfig(*path, stderr); err != nil {
 		return fmt.Errorf("validate: %w", err)
 	}
 

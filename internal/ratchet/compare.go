@@ -3,7 +3,6 @@ package ratchet
 import (
 	"cmp"
 	"path"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -17,7 +16,7 @@ type Metric int
 
 const (
 	_ Metric = iota
-	// MetricConfig means the exclude or ratchet settings changed.
+	// MetricConfig means the head loosened the exclude or ratchet settings.
 	MetricConfig
 	// MetricCoverageBaseline means coverage is needed but the base has none.
 	MetricCoverageBaseline
@@ -58,8 +57,8 @@ const (
 // Finding is one way the head is worse than the base.
 type Finding struct {
 	Metric Metric
-	// Target names the directories involved, or the key of the function for a test finding;
-	// empty when the finding is about neither.
+	// Target names the directories involved, the key of the function for a test finding,
+	// or the setting for a config finding; empty when the finding is about none of them.
 	Target     string
 	Base, Head float64
 	// Detail says what changed within the target; empty when the numbers say enough.
@@ -76,19 +75,16 @@ func newFinding(metric Metric, target string, base, head float64) Finding {
 type CompareInput struct {
 	Base, Head Measurement
 	Changes    []gitlog.Change
-	// Rules are the base settings; they decide the thresholds and the approvers.
+	// Rules are the base settings; they decide the thresholds.
 	Rules config.Rules
-	// HeadRules are compared with Rules only to detect a settings change.
+	// HeadRules are compared with Rules only to detect settings that were loosened.
 	HeadRules config.Rules
-	Approval  Approval
 }
 
 // Result is the verdict of Compare.
 type Result struct {
 	// Skipped is true when the base has no ratchet settings.
-	Skipped bool
-	// Allowed is true when an approved re-run accepts the findings.
-	Allowed  bool
+	Skipped  bool
 	Findings []Finding
 }
 
@@ -98,7 +94,7 @@ type dirSet map[string]struct{}
 func Compare(in CompareInput) Result {
 	rules := in.Rules.Ratchet
 	if rules == nil {
-		return Result{Skipped: true, Allowed: false, Findings: nil}
+		return Result{Skipped: true, Findings: nil}
 	}
 
 	dirs := changedDirs(in.Changes)
@@ -124,11 +120,7 @@ func Compare(in CompareInput) Result {
 		)
 	})
 
-	return Result{
-		Skipped:  false,
-		Allowed:  len(findings) > 0 && in.Approval.Valid(rules.Approvers),
-		Findings: findings,
-	}
+	return Result{Skipped: false, Findings: findings}
 }
 
 func changedDirs(changes []gitlog.Change) dirSet {
@@ -151,14 +143,6 @@ func isTracked(p string) bool {
 	}
 
 	return path.Ext(p) == source.GoExt || source.IsScript(p) || path.Base(p) == buildFile
-}
-
-func configFindings(base, head config.Rules) []Finding {
-	if reflect.DeepEqual(base, head) {
-		return nil
-	}
-
-	return []Finding{newFinding(MetricConfig, "", 0, 0)}
 }
 
 func excludedFindings(base, head Measurement) []Finding {

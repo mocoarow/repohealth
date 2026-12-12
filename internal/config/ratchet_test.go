@@ -23,7 +23,6 @@ const invalidExemptYAML = `ratchet:
   goLineThreshold: 900
   tsLineThreshold: 700
   coverageExempt: ["tools/["]
-  approvers: [alice]
 `
 
 func wantRatchet() *config.Ratchet {
@@ -137,7 +136,7 @@ func Test_LoadRules_shouldReturnErrInvalidField_whenThresholdIsMissing(t *testin
 	t.Parallel()
 
 	// given
-	yml := twoAreas + "ratchet:\n  goLineThreshold: 900\n  tsLineThreshold: 700\n  approvers: [alice]\n"
+	yml := twoAreas + "ratchet:\n  goLineThreshold: 900\n  tsLineThreshold: 700\n"
 	path := writeRepo(t, yml, "auth", "web")
 
 	// when
@@ -147,17 +146,31 @@ func Test_LoadRules_shouldReturnErrInvalidField_whenThresholdIsMissing(t *testin
 	require.ErrorIs(t, err, config.ErrInvalidField)
 }
 
-func Test_LoadRules_shouldReturnErrInvalidField_whenApproversIsEmpty(t *testing.T) {
+func Test_LoadRules_shouldLoad_whenApproversIsOmittedOrEmpty(t *testing.T) {
 	t.Parallel()
 
-	// given
-	path := writeRepo(t, twoAreas+"ratchet:\n  cognitThreshold: 14\n  goLineThreshold: 900\n  tsLineThreshold: 700\n", "auth", "web")
+	tests := []struct {
+		name string
+		yml  string
+	}{
+		{"omitted", "ratchet:\n  cognitThreshold: 14\n  goLineThreshold: 900\n  tsLineThreshold: 700\n"},
+		{"empty", "ratchet:\n  cognitThreshold: 14\n  goLineThreshold: 900\n  tsLineThreshold: 700\n  approvers: []\n"},
+	}
 
-	// when
-	_, err := config.LoadRules(path)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	// then
-	require.ErrorIs(t, err, config.ErrInvalidField)
+			// given
+			path := writeRepo(t, twoAreas+tt.yml, "auth", "web")
+
+			// when
+			_, err := config.LoadRules(path)
+
+			// then
+			require.NoError(t, err)
+		})
+	}
 }
 
 func Test_LoadRules_shouldReturnErrParse_whenUnknownKeyExists(t *testing.T) {

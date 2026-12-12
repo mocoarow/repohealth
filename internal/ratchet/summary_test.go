@@ -81,24 +81,10 @@ func Test_WriteSummary_shouldListFindings_whenResultHasFindings(t *testing.T) {
 	// then
 	want := "## Health ratchet\n\n" +
 		"Head `" + summaryPRHead + "`, base `" + summaryBaseRev + "`.\n\n" +
-		"| Metric | Target | Detail | Base | Head | Allowed |\n" +
-		"| --- | --- | --- | ---: | ---: | --- |\n" +
-		"| cognit | a, b |  | 3 | 7.5 | no |\n"
+		"| Metric | Target | Detail | Base | Head |\n" +
+		"| --- | --- | --- | ---: | ---: |\n" +
+		"| cognit | a, b |  | 3 | 7.5 |\n"
 	assert.Equal(t, want, w.String())
-}
-
-func Test_WriteSummary_shouldMarkAllowed_whenResultIsAllowed(t *testing.T) {
-	t.Parallel()
-
-	// given
-	r := ratchet.Result{Allowed: true, Findings: []ratchet.Finding{{Metric: ratchet.MetricExcluded, Base: 1, Head: 5}}}
-	w := &bytes.Buffer{}
-
-	// when
-	require.NoError(t, ratchet.WriteSummary(w, summaryPRHead, summaryBaseRev, r))
-
-	// then
-	assert.Contains(t, w.String(), "| excluded |  |  | 1 | 5 | yes |\n")
 }
 
 func Test_WriteSummary_shouldEscapeTableCell_whenTargetHasSpecialCharacter(t *testing.T) {
@@ -169,7 +155,7 @@ func Test_WriteSummary_shouldShowDetail_whenFindingHasDetail(t *testing.T) {
 	require.NoError(t, ratchet.WriteSummary(w, summaryPRHead, summaryBaseRev, r))
 
 	// then
-	assert.Contains(t, w.String(), "| check-weakened | p/p.TestA | ` a\\|b ` | 1 | 0 | no |\n")
+	assert.Contains(t, w.String(), "| check-weakened | p/p.TestA | ` a\\|b ` | 1 | 0 |\n")
 }
 
 func Test_WriteAnnotations_shouldAppendDetail_whenFindingHasDetail(t *testing.T) {
@@ -247,7 +233,7 @@ func Test_WriteSummary_shouldLeaveNumbersEmpty_whenFindingHasOnlyDetail(t *testi
 	require.NoError(t, ratchet.WriteSummary(w, summaryPRHead, summaryBaseRev, r))
 
 	// then
-	assert.Contains(t, w.String(), "| test-disabled | p/p.TestA | ` build constraint added: manual ` |  |  | no |\n")
+	assert.Contains(t, w.String(), "| test-disabled | p/p.TestA | ` build constraint added: manual ` |  |  |\n")
 }
 
 func longExpectedFinding() ratchet.Finding {
@@ -369,7 +355,7 @@ func Test_WriteSummary_shouldSayNoFindings_whenResultHasNone(t *testing.T) {
 	assert.Contains(t, w.String(), "No findings.\n")
 }
 
-func Test_WriteAnnotations_shouldWriteErrorLine_whenResultIsNotAllowed(t *testing.T) {
+func Test_WriteAnnotations_shouldWriteErrorLine_whenFindingExists(t *testing.T) {
 	t.Parallel()
 
 	// given

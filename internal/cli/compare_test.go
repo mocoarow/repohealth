@@ -20,11 +20,12 @@ import (
 
 const (
 	ratchetYAML = configYAML +
+		"ratchet: {cognitThreshold: 14, goLineThreshold: 500, tsLineThreshold: 400, coverageFloor: 80}\n"
+	approversYAML = configYAML +
 		"ratchet: {cognitThreshold: 14, goLineThreshold: 500, tsLineThreshold: 400, coverageFloor: 80, approvers: [alice]}\n"
-	approverActor = "alice"
-	prHeadRev     = "feedfacefeedfacefeedfacefeedfacefeedface"
-	baseExcluded  = 1
-	headExcluded  = 5
+	prHeadRev    = "feedfacefeedfacefeedfacefeedfacefeedface"
+	baseExcluded = 1
+	headExcluded = 5
 )
 
 type compareFixture struct {
@@ -96,7 +97,16 @@ func readSummary(t *testing.T, name string) string {
 	return string(data)
 }
 
-func Test_runCompare_shouldReturnErrWorse_whenFindingIsNotAllowed(t *testing.T) {
+func writeRulesFile(t *testing.T, content string) string {
+	t.Helper()
+
+	p := filepath.Join(t.TempDir(), "head-rules.yml")
+	require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
+
+	return p
+}
+
+func Test_runCompare_shouldReturnErrWorse_whenFindingExists(t *testing.T) {
 	t.Parallel()
 
 	// given
@@ -109,7 +119,7 @@ func Test_runCompare_shouldReturnErrWorse_whenFindingIsNotAllowed(t *testing.T) 
 	require.ErrorIs(t, err, cli.ErrWorse)
 }
 
-func Test_runCompare_shouldWriteErrorAnnotation_whenFindingIsNotAllowed(t *testing.T) {
+func Test_runCompare_shouldWriteErrorAnnotation_whenFindingExists(t *testing.T) {
 	t.Parallel()
 
 	// given
@@ -122,30 +132,64 @@ func Test_runCompare_shouldWriteErrorAnnotation_whenFindingIsNotAllowed(t *testi
 	assert.Equal(t, "::error title=ratchet::excluded: 1 -> 5\n", out)
 }
 
-func Test_runCompare_shouldSucceed_whenFindingIsAllowed(t *testing.T) {
+func Test_runCompare_shouldReturnErrUsage_whenRemovedApprovalFlagIsGiven(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		extra []string
+	}{
+		{"actor", []string{"-actor", "alice"}},
+		{"attempt", []string{"-attempt", "2"}},
+		{"labels", []string{"-labels", "ratchet-allow"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// given
+			f := newCompareFixture(t, ratchetYAML)
+
+			// when
+			_, err := runCompareCmd(t, f.args(tt.extra...))
+
+			// then
+			require.ErrorIs(t, err, cli.ErrUsage)
+		})
+	}
+}
+
+func Test_runCompare_shouldWarnIgnoredApprovers_whenRulesSetApprovers(t *testing.T) {
 	t.Parallel()
 
 	// given
-	f := newCompareFixture(t, ratchetYAML)
+	f := newCompareFixture(t, approversYAML)
+	f.head = f.base
+	f.headRules = writeRulesFile(t, ratchetYAML)
+	stderr := &bytes.Buffer{}
 
 	// when
-	_, err := runCompareCmd(t, f.args("-actor", approverActor, "-attempt", "2", "-labels", " other , ,"+ratchet.AllowLabel))
+	err := cli.RunAt(t.Context(), takenAt, "v", f.args(), &bytes.Buffer{}, stderr)
 
 	// then
 	require.NoError(t, err)
+	assert.Equal(t, "warning: "+f.rules+": ratchet.approvers is ignored\n", stderr.String())
 }
 
-func Test_runCompare_shouldWriteWarningAnnotation_whenFindingIsAllowed(t *testing.T) {
+func Test_runCompare_shouldSucceed_whenHeadRulesTightenThreshold(t *testing.T) {
 	t.Parallel()
 
 	// given
 	f := newCompareFixture(t, ratchetYAML)
+	f.head = f.base
+	f.headRules = writeRulesFile(t, strings.Replace(ratchetYAML, "cognitThreshold: 14", "cognitThreshold: 13", 1))
 
 	// when
-	out, _ := runCompareCmd(t, f.args("-actor", approverActor, "-attempt", "2", "-labels", ratchet.AllowLabel))
+	_, err := runCompareCmd(t, f.args())
 
 	// then
-	assert.Equal(t, "::warning title=ratchet::excluded: 1 -> 5\n", out)
+	require.NoError(t, err)
 }
 
 func Test_runCompare_shouldSucceed_whenBaseHasNoRatchet(t *testing.T) {
@@ -287,14 +331,13 @@ func Test_runCompare_shouldReturnErrUsage_whenPRHeadIsInvalid(t *testing.T) {
 	require.ErrorIs(t, err, cli.ErrUsage)
 }
 
-func Test_runCompare_shouldReturnErrWorse_whenHeadRulesDiffer(t *testing.T) {
+func Test_runCompare_shouldReturnErrWorse_whenHeadRulesLoosenThreshold(t *testing.T) {
 	t.Parallel()
 
 	// given
 	f := newCompareFixture(t, ratchetYAML)
 	f.head = f.base
-	f.headRules = filepath.Join(t.TempDir(), "head-rules.yml")
-	require.NoError(t, os.WriteFile(f.headRules, []byte(strings.Replace(ratchetYAML, "cognitThreshold: 14", "cognitThreshold: 15", 1)), 0o600))
+	f.headRules = writeRulesFile(t, strings.Replace(ratchetYAML, "cognitThreshold: 14", "cognitThreshold: 15", 1))
 
 	// when
 	_, err := runCompareCmd(t, f.args())
@@ -303,20 +346,19 @@ func Test_runCompare_shouldReturnErrWorse_whenHeadRulesDiffer(t *testing.T) {
 	require.ErrorIs(t, err, cli.ErrWorse)
 }
 
-func Test_runCompare_shouldWriteConfigAnnotation_whenHeadRulesDiffer(t *testing.T) {
+func Test_runCompare_shouldWriteConfigAnnotation_whenHeadRulesLoosenThreshold(t *testing.T) {
 	t.Parallel()
 
 	// given
 	f := newCompareFixture(t, ratchetYAML)
 	f.head = f.base
-	f.headRules = filepath.Join(t.TempDir(), "head-rules.yml")
-	require.NoError(t, os.WriteFile(f.headRules, []byte(strings.Replace(ratchetYAML, "cognitThreshold: 14", "cognitThreshold: 15", 1)), 0o600))
+	f.headRules = writeRulesFile(t, strings.Replace(ratchetYAML, "cognitThreshold: 14", "cognitThreshold: 15", 1))
 
 	// when
 	out, _ := runCompareCmd(t, f.args())
 
 	// then
-	assert.Equal(t, "::error title=ratchet::config: 0 -> 0\n", out)
+	assert.Equal(t, "::error title=ratchet::config ratchet.cognitThreshold: 14 -> 15\n", out)
 }
 
 func Test_runCompare_shouldFail_whenMeasurementJSONIsBroken(t *testing.T) {

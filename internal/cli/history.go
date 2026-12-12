@@ -31,7 +31,7 @@ func (h historyOutput) run(args []string, stdout, stderr io.Writer) error {
 		return writeFlags(stderr, fs, fmt.Errorf("%w: %s: -out is required", ErrUsage, h.name))
 	}
 
-	cfg, err := config.Load(*path)
+	cfg, err := loadConfig(*path, stderr)
 	if err != nil {
 		return fmt.Errorf("%s: %w", h.name, err)
 	}

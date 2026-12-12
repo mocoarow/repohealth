@@ -31,7 +31,12 @@ func runMeasure(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		return writeFlags(stderr, fs, fmt.Errorf("%w: measure: -out is required", ErrUsage))
 	}
 
-	m, err := measureTo(ctx, *root, *rulesPath, *coveragePath, *out)
+	rules, err := loadRules(*rulesPath, stderr)
+	if err != nil {
+		return fmt.Errorf("measure: %w", err)
+	}
+
+	m, err := measureTo(ctx, *root, rules, *coveragePath, *out)
 	if err != nil {
 		return fmt.Errorf("measure: %w", err)
 	}
@@ -54,13 +59,11 @@ func runMeasure(ctx context.Context, args []string, stdout, stderr io.Writer) er
 }
 
 // measureTo writes the measurement to out and returns it.
-func measureTo(ctx context.Context, root, rulesPath, coveragePath, out string) (ratchet.Measurement, error) {
-	rules, err := config.LoadRules(rulesPath)
-	if err != nil {
-		return ratchet.Measurement{}, fmt.Errorf("load rules: %w", err)
-	}
-
-	var lcov []byte
+func measureTo(ctx context.Context, root string, rules config.Rules, coveragePath, out string) (ratchet.Measurement, error) {
+	var (
+		lcov []byte
+		err  error
+	)
 
 	if coveragePath != "" {
 		lcov, err = readFile(coveragePath)
