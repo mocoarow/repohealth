@@ -644,6 +644,80 @@ func metrics(findings []ratchet.Finding) []ratchet.Metric {
 	return result
 }
 
+func Test_Compare_shouldAllow_whenApprovalIsValidAndFindingExists(t *testing.T) {
+	t.Parallel()
+
+	// given
+	in := compareInput(ratchet.Measurement{ExcludedLines: 1}, ratchet.Measurement{ExcludedLines: 2})
+	in.Approval = ratchet.Approval{Actor: "alice", Attempt: 2, Labels: []string{ratchet.AllowLabel}}
+
+	// when
+	got := ratchet.Compare(in)
+
+	// then
+	assert.True(t, got.Allowed)
+}
+
+func Test_Compare_shouldAllow_whenApprovalIsValidAndOnlyConfigFindingExists(t *testing.T) {
+	t.Parallel()
+
+	// given
+	in := compareInput(measurement(false), measurement(false))
+	in.HeadRules.Exclude = []string{"**/*.pb.go", "gen/**"}
+	in.Approval = ratchet.Approval{Actor: "alice", Attempt: 2, Labels: []string{ratchet.AllowLabel}}
+
+	// when
+	got := ratchet.Compare(in)
+
+	// then
+	assert.True(t, got.Allowed)
+}
+
+func Test_Compare_shouldNotAllow_whenNoFinding(t *testing.T) {
+	t.Parallel()
+
+	// given
+	in := compareInput(measurement(false), measurement(false))
+	in.Approval = ratchet.Approval{Actor: "alice", Attempt: 2, Labels: []string{ratchet.AllowLabel}}
+
+	// when
+	got := ratchet.Compare(in)
+
+	// then
+	assert.False(t, got.Allowed)
+}
+
+func Test_Compare_shouldNotAllow_whenApprovalIsInvalid(t *testing.T) {
+	t.Parallel()
+
+	// given
+	in := compareInput(ratchet.Measurement{ExcludedLines: 1}, ratchet.Measurement{ExcludedLines: 2})
+	in.Approval = ratchet.Approval{Actor: "alice", Attempt: 1, Labels: []string{ratchet.AllowLabel}}
+
+	// when
+	got := ratchet.Compare(in)
+
+	// then
+	assert.False(t, got.Allowed)
+}
+
+func Test_Compare_shouldUseBaseApprovers_whenHeadRulesAddApprover(t *testing.T) {
+	t.Parallel()
+
+	// given
+	in := compareInput(ratchet.Measurement{ExcludedLines: 1}, ratchet.Measurement{ExcludedLines: 2})
+	widened := *in.HeadRules.Ratchet
+	widened.Approvers = []string{"alice", "mallory"}
+	in.HeadRules.Ratchet = &widened
+	in.Approval = ratchet.Approval{Actor: "mallory", Attempt: 2, Labels: []string{ratchet.AllowLabel}}
+
+	// when
+	got := ratchet.Compare(in)
+
+	// then
+	assert.False(t, got.Allowed)
+}
+
 func Test_Compare_shouldReportCoverageBaseline_whenBaseCoverageMeasuresNothing(t *testing.T) {
 	t.Parallel()
 

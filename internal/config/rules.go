@@ -25,8 +25,8 @@ type Ratchet struct {
 	CoverageFloor float64 `validate:"gte=0,lte=100" yaml:"coverageFloor"`
 	// CoverageExempt are globs over package directories that the coverage floor does not apply to.
 	CoverageExempt []string `validate:"dive,required" yaml:"coverageExempt"`
-	// Approvers is read only so that older files still load; it has no effect.
-	Approvers []string `yaml:"approvers"`
+	// Approvers are the logins that may accept findings; none means findings are never accepted.
+	Approvers []string `validate:"dive,required" yaml:"approvers"`
 	// TestWeakening turns on the check for weakened tests.
 	TestWeakening bool `yaml:"testWeakening"`
 }

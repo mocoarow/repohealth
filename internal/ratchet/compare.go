@@ -75,16 +75,19 @@ func newFinding(metric Metric, target string, base, head float64) Finding {
 type CompareInput struct {
 	Base, Head Measurement
 	Changes    []gitlog.Change
-	// Rules are the base settings; they decide the thresholds.
+	// Rules are the base settings; they decide the thresholds and the approvers.
 	Rules config.Rules
 	// HeadRules are compared with Rules only to detect settings that were loosened.
 	HeadRules config.Rules
+	Approval  Approval
 }
 
 // Result is the verdict of Compare.
 type Result struct {
 	// Skipped is true when the base has no ratchet settings.
-	Skipped  bool
+	Skipped bool
+	// Allowed is true when an approved re-run accepts the findings.
+	Allowed  bool
 	Findings []Finding
 }
 
@@ -94,7 +97,7 @@ type dirSet map[string]struct{}
 func Compare(in CompareInput) Result {
 	rules := in.Rules.Ratchet
 	if rules == nil {
-		return Result{Skipped: true, Findings: nil}
+		return Result{Skipped: true, Allowed: false, Findings: nil}
 	}
 
 	dirs := changedDirs(in.Changes)
@@ -120,7 +123,11 @@ func Compare(in CompareInput) Result {
 		)
 	})
 
-	return Result{Skipped: false, Findings: findings}
+	return Result{
+		Skipped:  false,
+		Allowed:  len(findings) > 0 && in.Approval.Valid(rules.Approvers),
+		Findings: findings,
+	}
 }
 
 func changedDirs(changes []gitlog.Change) dirSet {

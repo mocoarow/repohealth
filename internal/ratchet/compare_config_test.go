@@ -64,6 +64,11 @@ func Test_Compare_shouldReportConfig_whenHeadLoosensRules(t *testing.T) {
 			want:   ratchet.Finding{Metric: ratchet.MetricConfig, Target: "ratchet.coverageExempt", Detail: "svc/**"},
 		},
 		{
+			name:   "approver added",
+			mutate: func(_, head *config.Rules) { head.Ratchet.Approvers = []string{"alice", "mallory"} },
+			want:   ratchet.Finding{Metric: ratchet.MetricConfig, Target: "ratchet.approvers", Detail: "mallory"},
+		},
+		{
 			name: "testWeakening turned off",
 			mutate: func(base, _ *config.Rules) {
 				base.Ratchet.TestWeakening = true
@@ -135,7 +140,6 @@ func Test_Compare_shouldNotReportConfig_whenHeadKeepsOrTightensRules(t *testing.
 		{"coverageExempt pattern removed", func(_, head *config.Rules) { head.Ratchet.CoverageExempt = nil }},
 		{"testWeakening turned on", func(_, head *config.Rules) { head.Ratchet.TestWeakening = true }},
 		{"approvers removed", func(_, head *config.Rules) { head.Ratchet.Approvers = nil }},
-		{"approvers added", func(_, head *config.Rules) { head.Ratchet.Approvers = []string{"alice", "mallory"} }},
 	}
 
 	for _, tt := range tests {

@@ -12,6 +12,7 @@ const (
 	settingGoLines       = "ratchet.goLineThreshold"
 	settingTSLines       = "ratchet.tsLineThreshold"
 	settingCoverageFloor = "ratchet.coverageFloor"
+	settingApprovers     = "ratchet.approvers"
 	settingTestWeakening = "ratchet.testWeakening"
 	ratchetRemovedDetail = "removed"
 	weakeningOffDetail   = "true -> false"
@@ -19,7 +20,7 @@ const (
 
 // configFindings reports the settings the head loosened; base must have a ratchet section.
 func configFindings(base, head config.Rules) []Finding {
-	findings := addedPatterns(config.ExcludeKey, base.Exclude, head.Exclude)
+	findings := addedEntries(config.ExcludeKey, base.Exclude, head.Exclude)
 
 	if head.Ratchet == nil {
 		return append(findings, detailFinding(settingRatchet, ratchetRemovedDetail))
@@ -50,7 +51,8 @@ func ratchetFindings(base, head config.Ratchet) []Finding {
 		findings = append(findings, newFinding(MetricConfig, settingCoverageFloor, base.CoverageFloor, head.CoverageFloor))
 	}
 
-	findings = append(findings, addedPatterns(config.CoverageExemptKey, base.CoverageExempt, head.CoverageExempt)...)
+	findings = append(findings, addedEntries(config.CoverageExemptKey, base.CoverageExempt, head.CoverageExempt)...)
+	findings = append(findings, addedEntries(settingApprovers, base.Approvers, head.Approvers)...)
 
 	if base.TestWeakening && !head.TestWeakening {
 		findings = append(findings, detailFinding(settingTestWeakening, weakeningOffDetail))
@@ -59,8 +61,8 @@ func ratchetFindings(base, head config.Ratchet) []Finding {
 	return findings
 }
 
-// addedPatterns reports each pattern of head that base lacks; a rewritten pattern counts as added.
-func addedPatterns(setting string, base, head []string) []Finding {
+// addedEntries reports each entry of head that base lacks; a rewritten entry counts as added.
+func addedEntries(setting string, base, head []string) []Finding {
 	var findings []Finding
 
 	seen := map[string]struct{}{}

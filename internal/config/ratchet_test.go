@@ -173,6 +173,20 @@ func Test_LoadRules_shouldLoad_whenApproversIsOmittedOrEmpty(t *testing.T) {
 	}
 }
 
+func Test_LoadRules_shouldReturnErrInvalidField_whenApproverIsEmptyString(t *testing.T) {
+	t.Parallel()
+
+	// given
+	yml := twoAreas + "ratchet:\n  cognitThreshold: 14\n  goLineThreshold: 900\n  tsLineThreshold: 700\n  approvers: [alice, \"\"]\n"
+	path := writeRepo(t, yml, "auth", "web")
+
+	// when
+	_, err := config.LoadRules(path)
+
+	// then
+	require.ErrorIs(t, err, config.ErrInvalidField)
+}
+
 func Test_LoadRules_shouldReturnErrParse_whenUnknownKeyExists(t *testing.T) {
 	t.Parallel()
 
