@@ -20,12 +20,11 @@ import (
 
 const (
 	ratchetYAML = configYAML +
-		"ratchet: {cognitThreshold: 14, goLineThreshold: 500, tsLineThreshold: 400, coverageFloor: 80}\n"
-	approversYAML = configYAML +
 		"ratchet: {cognitThreshold: 14, goLineThreshold: 500, tsLineThreshold: 400, coverageFloor: 80, approvers: [alice]}\n"
-	prHeadRev    = "feedfacefeedfacefeedfacefeedfacefeedface"
-	baseExcluded = 1
-	headExcluded = 5
+	approverActor = "alice"
+	prHeadRev     = "feedfacefeedfacefeedfacefeedfacefeedface"
+	baseExcluded  = 1
+	headExcluded  = 5
 )
 
 type compareFixture struct {
@@ -132,16 +131,58 @@ func Test_runCompare_shouldWriteErrorAnnotation_whenFindingExists(t *testing.T) 
 	assert.Equal(t, "::error title=ratchet::excluded: 1 -> 5\n", out)
 }
 
-func Test_runCompare_shouldReturnErrUsage_whenRemovedApprovalFlagIsGiven(t *testing.T) {
+func Test_runCompare_shouldSucceed_whenFindingIsAllowed(t *testing.T) {
+	t.Parallel()
+
+	// given
+	f := newCompareFixture(t, ratchetYAML)
+
+	// when
+	_, err := runCompareCmd(t, f.args("-actor", approverActor, "-attempt", "2", "-labels", " other , ,"+ratchet.AllowLabel))
+
+	// then
+	require.NoError(t, err)
+}
+
+func Test_runCompare_shouldWriteWarningAnnotation_whenFindingIsAllowed(t *testing.T) {
+	t.Parallel()
+
+	// given
+	f := newCompareFixture(t, ratchetYAML)
+
+	// when
+	out, _ := runCompareCmd(t, f.args("-actor", approverActor, "-attempt", "2", "-labels", ratchet.AllowLabel))
+
+	// then
+	assert.Equal(t, "::warning title=ratchet::excluded: 1 -> 5\n", out)
+}
+
+func Test_runCompare_shouldWriteAllowedColumn_whenFindingIsAllowed(t *testing.T) {
+	t.Parallel()
+
+	// given
+	f := newCompareFixture(t, ratchetYAML)
+	summary := filepath.Join(t.TempDir(), "summary.md")
+
+	// when
+	_, err := runCompareCmd(t, f.args("-actor", approverActor, "-attempt", "2", "-labels", ratchet.AllowLabel, "-summary", summary))
+
+	// then
+	require.NoError(t, err)
+	assert.Contains(t, readSummary(t, summary), "| excluded |  |  | 1 | 5 | yes |\n")
+}
+
+func Test_runCompare_shouldReturnErrWorse_whenApprovalLacksOneCondition(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name  string
 		extra []string
 	}{
-		{"actor", []string{"-actor", "alice"}},
-		{"attempt", []string{"-attempt", "2"}},
-		{"labels", []string{"-labels", "ratchet-allow"}},
+		{"first attempt", []string{"-actor", approverActor, "-attempt", "1", "-labels", ratchet.AllowLabel}},
+		{"attempt omitted", []string{"-actor", approverActor, "-labels", ratchet.AllowLabel}},
+		{"label missing", []string{"-actor", approverActor, "-attempt", "2", "-labels", "other"}},
+		{"actor is not an approver", []string{"-actor", "mallory", "-attempt", "2", "-labels", ratchet.AllowLabel}},
 	}
 
 	for _, tt := range tests {
@@ -155,26 +196,54 @@ func Test_runCompare_shouldReturnErrUsage_whenRemovedApprovalFlagIsGiven(t *test
 			_, err := runCompareCmd(t, f.args(tt.extra...))
 
 			// then
-			require.ErrorIs(t, err, cli.ErrUsage)
+			require.ErrorIs(t, err, cli.ErrWorse)
 		})
 	}
 }
 
-func Test_runCompare_shouldWarnIgnoredApprovers_whenRulesSetApprovers(t *testing.T) {
+func Test_runCompare_shouldReturnErrWorse_whenActorIsApproverOnlyInHeadRules(t *testing.T) {
 	t.Parallel()
 
 	// given
-	f := newCompareFixture(t, approversYAML)
-	f.head = f.base
-	f.headRules = writeRulesFile(t, ratchetYAML)
-	stderr := &bytes.Buffer{}
+	f := newCompareFixture(t, ratchetYAML)
+	f.headRules = writeRulesFile(t, strings.Replace(ratchetYAML, "approvers: [alice]", "approvers: [alice, mallory]", 1))
 
 	// when
-	err := cli.RunAt(t.Context(), takenAt, "v", f.args(), &bytes.Buffer{}, stderr)
+	_, err := runCompareCmd(t, f.args("-actor", "mallory", "-attempt", "2", "-labels", ratchet.AllowLabel))
 
 	// then
-	require.NoError(t, err)
-	assert.Equal(t, "warning: "+f.rules+": ratchet.approvers is ignored\n", stderr.String())
+	require.ErrorIs(t, err, cli.ErrWorse)
+}
+
+func Test_runCompare_shouldFail_whenApprovedButMeasurementJSONIsBroken(t *testing.T) {
+	t.Parallel()
+
+	// given
+	f := newCompareFixture(t, ratchetYAML)
+	f.head = filepath.Join(t.TempDir(), "broken.json")
+	require.NoError(t, os.WriteFile(f.head, []byte("{"), 0o600))
+
+	// when
+	_, err := runCompareCmd(t, f.args("-actor", approverActor, "-attempt", "2", "-labels", ratchet.AllowLabel))
+
+	// then
+	var syntaxErr *json.SyntaxError
+	require.ErrorAs(t, err, &syntaxErr)
+}
+
+func Test_runCompare_shouldWriteConfigAnnotation_whenHeadRulesAddApprover(t *testing.T) {
+	t.Parallel()
+
+	// given
+	f := newCompareFixture(t, ratchetYAML)
+	f.head = f.base
+	f.headRules = writeRulesFile(t, strings.Replace(ratchetYAML, "approvers: [alice]", "approvers: [alice, mallory]", 1))
+
+	// when
+	out, _ := runCompareCmd(t, f.args())
+
+	// then
+	assert.Equal(t, "::error title=ratchet::config ratchet.approvers: mallory\n", out)
 }
 
 func Test_runCompare_shouldSucceed_whenHeadRulesTightenThreshold(t *testing.T) {

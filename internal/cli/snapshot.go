@@ -20,7 +20,7 @@ func (r runner) runSnapshot(ctx context.Context, args []string, stdout, stderr i
 		return err
 	}
 
-	cfg, err := loadConfig(*path, stderr)
+	cfg, err := config.Load(*path)
 	if err != nil {
 		return fmt.Errorf("snapshot: %w", err)
 	}
