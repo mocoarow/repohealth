@@ -4,6 +4,8 @@
 [![Codecov](https://img.shields.io/codecov/c/github/mocoarow/repohealth?logo=codecov)](https://codecov.io/gh/mocoarow/repohealth)
 [![Go Reference](https://pkg.go.dev/badge/github.com/mocoarow/repohealth.svg)](https://pkg.go.dev/github.com/mocoarow/repohealth)
 [![Release](https://img.shields.io/github/v/release/mocoarow/repohealth?logo=github)](https://github.com/mocoarow/repohealth/releases/latest)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/mocoarow/repohealth?logo=go)](go.mod)
+[![License](https://img.shields.io/github/license/mocoarow/repohealth)](LICENSE)
 
 A command-line tool that reads a repository's description from `repohealth.yml`.
 Everything specific to a repository lives in that file.
